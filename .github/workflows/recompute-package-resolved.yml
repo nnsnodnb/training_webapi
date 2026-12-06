@@ -11,7 +11,7 @@ jobs:
     uses: nnsnodnb/.github/.github/workflows/recompute-package-resolved.yml@cf098b85560b38a2582ce3d2bf65a4a1125aa5f6
     with:
       runs-on: xcode-27
-      developer-dir: /Applications/Xcode_27.0.app/Contents/Developer
+      developer-dir: /Applications/Xcode_27.2.0.app/Contents/Developer
       package-resolved: Package.resolved
     secrets:
       client-id: ${{ secrets.AOI_CHAN_BOT_CLIENT_ID }}
