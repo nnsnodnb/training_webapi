@@ -19,9 +19,9 @@ jobs:
         path: |
           .build/checkouts
           .build/repositories
-        key: ${{ runner.os }}-swift-6.4.0-${{ hashFiles('Package.resolved') }}
+        key: ${{ runner.os }}-swift-6.4.2-${{ hashFiles('Package.resolved') }}
         restore-keys: |
-          ${{ runner.os }}-swift-6.4.0-
+          ${{ runner.os }}-swift-6.4.2-
     - name: Install xcbeautify
       run: |
         apt-get update && apt-get install -y make
