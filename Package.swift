@@ -1,36 +1,28 @@
 // swift-tools-version:6.4
 import PackageDescription
 
-var dependencies: [PackageDescription.Package.Dependency] = [
-  .package(
-    url: "https://github.com/tmthecoder/Argon2Swift.git",
-    revision: "53543623fefe68461b7eeea03d7f96677c2fd76d", // v1.0.4
-  ),
-  // 🔑 JSON Web Token signing and verification with support for JWS and JWK.
-  .package(url: "https://github.com/vapor/jwt.git", from: "5.1.2"),
-  // 🗄 An ORM for SQL and NoSQL databases.
-  .package(url: "https://github.com/vapor/fluent.git", from: "4.13.0"),
-  // 🪶 Fluent driver for SQLite.
-  .package(url: "https://github.com/vapor/fluent-sqlite-driver.git", from: "4.9.0"),
-  // 🔵 Non-blocking, event-driven networking for Swift. Used for custom executors
-  .package(url: "https://github.com/apple/swift-nio.git", from: "2.102.0"),
-  // 💧 A server-side Swift web framework.
-  .package(url: "https://github.com/vapor/vapor.git", from: "4.122.1"),
-  .package(url: "https://github.com/nnsnodnb/vapor-cursor-pagination.git", from: "0.1.2"),
-]
-
-#if os(macOS)
-dependencies += [
-  .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins.git", from: "0.65.1"),
-]
-#endif
-
 let package = Package(
   name: "Training",
   platforms: [
     .macOS(.v13)
   ],
-  dependencies: dependencies,
+  dependencies: [
+    .package(
+      url: "https://github.com/tmthecoder/Argon2Swift.git",
+      revision: "53543623fefe68461b7eeea03d7f96677c2fd76d", // v1.0.4
+    ),
+    // 🔑 JSON Web Token signing and verification with support for JWS and JWK.
+    .package(url: "https://github.com/vapor/jwt.git", from: "5.1.2"),
+    // 🗄 An ORM for SQL and NoSQL databases.
+    .package(url: "https://github.com/vapor/fluent.git", from: "4.13.0"),
+    // 🪶 Fluent driver for SQLite.
+    .package(url: "https://github.com/vapor/fluent-sqlite-driver.git", from: "4.9.0"),
+    // 🔵 Non-blocking, event-driven networking for Swift. Used for custom executors
+    .package(url: "https://github.com/apple/swift-nio.git", from: "2.102.0"),
+    // 💧 A server-side Swift web framework.
+    .package(url: "https://github.com/vapor/vapor.git", from: "4.122.1"),
+    .package(url: "https://github.com/nnsnodnb/vapor-cursor-pagination.git", from: "0.1.2"),
+  ],
   targets: [
     .executableTarget(
       name: "Training",
@@ -59,6 +51,12 @@ let package = Package(
     )
   ]
 )
+
+#if os(macOS)
+package.dependencies += [
+  .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins.git", from: "0.65.1"),
+]
+#endif
 
 // MARK: - Target.Dependency
 extension PackageDescription.Target.Dependency {
