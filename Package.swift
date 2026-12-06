@@ -21,7 +21,7 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-nio.git", from: "2.102.0"),
     // 💧 A server-side Swift web framework.
     .package(url: "https://github.com/vapor/vapor.git", from: "4.122.1"),
-    .package(url: "https://github.com/nnsnodnb/vapor-cursor-pagination.git", from: "0.1.2"),
+    .package(url: "https://github.com/nnsnodnb/vapor-cursor-pagination.git", from: "0.1.3"),
   ],
   targets: [
     .executableTarget(

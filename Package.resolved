@@ -356,8 +356,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/nnsnodnb/vapor-cursor-pagination.git",
       "state" : {
-        "revision" : "a79b3cd2825fb9cb25853b4d0e220da339980473",
-        "version" : "0.1.2"
+        "revision" : "f4c11066cefd5ebc9ec08cb1455f558d18ef80b0",
+        "version" : "0.1.3"
       }
     },
     {
