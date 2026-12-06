@@ -7,7 +7,7 @@ on:
 
 jobs:
   tests:
-    container: ghcr.io/nnsnodnb/swift-static-linux-sdk:6.4.1-trixie
+    container: swift:6.4.2-trixie
     runs-on: ubuntu-26.04-arm
 
     steps:
@@ -19,9 +19,9 @@ jobs:
         path: |
           .build/checkouts
           .build/repositories
-        key: ${{ runner.os }}-swift-6.4.0-${{ hashFiles('Package.resolved') }}
+        key: ${{ runner.os }}-swift-6.4.2-${{ hashFiles('Package.resolved') }}
         restore-keys: |
-          ${{ runner.os }}-swift-6.4.0-
+          ${{ runner.os }}-swift-6.4.2-
     - name: Install xcbeautify
       run: |
         apt-get update && apt-get install -y make
