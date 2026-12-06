@@ -1,5 +1,5 @@
 {
-  "originHash" : "21692e0fd065592104c5836d849250aa362b44c3061c15711274cdb0ba527690",
+  "originHash" : "c70ee6d9e739866204a9825ce167aa70e309e775db401b119f7b0f4e75e62c35",
   "pins" : [
     {
       "identity" : "argon2swift",
@@ -356,8 +356,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vapor/vapor.git",
       "state" : {
-        "revision" : "6f8091db7f159f966e028fbbc928cdcfa8597d59",
-        "version" : "4.122.1"
+        "revision" : "cf69b535b3d5ba6c50920d9470d304cfac409899",
+        "version" : "4.122.4"
       }
     },
     {
