@@ -6,10 +6,8 @@ workflows:
     '.github/workflows/linter.yml':
         - 'actions/checkout@v7.0.1'
         - 'reviewdog/action-actionlint@v1.85.0'
-        - 'reviewdog/action-hadolint@v1.56.0'
-    '.github/workflows/recompute-package-resolved.yml':
-        - 'actions/cache@v6.1.0'
-        - 'actions/checkout@v7.0.1'
+        - 'reviewdog/action-hadolint@v1.57.0'
+    '.github/workflows/recompute-package-resolved.yml': []
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
@@ -89,9 +87,9 @@ dependencies:
         commit: 'sha1-21b0d2b49e827194ccb5d015624c00b5a84c093b'
         owner_id: 48765237
         repo_id: 385059686
-    'reviewdog/action-hadolint@v1.56.0':
-        ref: 'v1.56.0'
-        commit: 'sha1-a3bc84c51f4ddbcbc5b91d950d0b66c15c88b113'
+    'reviewdog/action-hadolint@v1.57.0':
+        ref: 'v1.57.0'
+        commit: 'sha1-a1cdd83bb88786e06c66709a6c7e0862c4ba575e'
         owner_id: 48765237
         repo_id: 226392298
     'softprops/action-gh-release@v3.0.5':
