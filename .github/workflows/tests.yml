@@ -7,7 +7,7 @@ on:
 
 jobs:
   tests:
-    container: swift:6.4.2-trixie
+    container: swift:6.4.3-trixie
     runs-on: ubuntu-26.04-arm
 
     steps:
