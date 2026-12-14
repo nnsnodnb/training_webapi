@@ -16,7 +16,7 @@ workflows:
         - 'docker/login-action@v4.8.0'
         - 'docker/setup-buildx-action@v4.4.1'
         - 'docker/setup-qemu-action@v4.4.0'
-        - 'softprops/action-gh-release@v3.0.5'
+        - 'softprops/action-gh-release@v3.0.6'
     '.github/workflows/renovate.yml':
         - 'actions/checkout@v7.0.1'
         - 'suzuki-shunsuke/github-action-renovate-config-validator@v2.5.0'
@@ -92,9 +92,9 @@ dependencies:
         commit: 'sha1-a1cdd83bb88786e06c66709a6c7e0862c4ba575e'
         owner_id: 48765237
         repo_id: 226392298
-    'softprops/action-gh-release@v3.0.5':
-        ref: 'v3.0.5'
-        commit: 'sha1-88b783939ccdbabad21b9a37510aed7fad5f2e60'
+    'softprops/action-gh-release@v3.0.6':
+        ref: 'v3.0.6'
+        commit: 'sha1-76df9a0d4636bcedaa4271df5a97749b18adabf5'
         owner_id: 2242
         repo_id: 204253808
     'suzuki-shunsuke/github-action-renovate-config-validator@v2.5.0':
