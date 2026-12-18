@@ -4,10 +4,11 @@
 
 ## 動作確認及び開発環境
 
-- macOS Taho (26.6.2)
-  - M2 Ultra
-- Docker version 29.7.2
-- Container 1.4.1
+- macOS
+  - Tahoe
+  - Golden Gate
+- Docker version 29.7.2以上
+- Container 1.4.1以上
 
 ## 始め方
 
