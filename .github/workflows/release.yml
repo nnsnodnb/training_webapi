@@ -11,7 +11,7 @@ jobs:
     runs-on: xcode-27
 
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.0.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.0.app/Contents/Developer
 
     steps:
       - name: Checkout
@@ -34,13 +34,13 @@ jobs:
         include:
           - arch: amd64
             swift_arch: x86_64
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
           - arch: arm64
             swift_arch: aarch64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
 
     name: Build Swift Linux Static binary for ${{ matrix.arch }}
-    container: ghcr.io/nnsnodnb/swift-static-linux-sdk:6.4.2-trixie
+    container: ghcr.io/nnsnodnb/swift-static-linux-sdk:6.4.4-trixie
     runs-on: ${{ matrix.runner }}
 
     steps:
@@ -85,8 +85,6 @@ jobs:
         uses: docker/setup-qemu-action@v4.4.0
       - name: Setup QEMU Buildx
         uses: docker/setup-buildx-action@v4.4.1
-      - name: Get the tag name
-        run: echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> "${GITHUB_ENV}"
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v4.8.0
         with:
@@ -100,7 +98,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/nnsnodnb/training_webapi:${{ env.TAG_NAME }}
+            ghcr.io/nnsnodnb/training_webapi:${{ github.ref_name }}
             ghcr.io/nnsnodnb/training_webapi:latest
 
   publish_release:
@@ -127,11 +125,9 @@ jobs:
           strip artifacts/Training
           zip -j artifacts/macOS-portable.zip artifacts/Training
           zip -r artifacts/macOS-portable.zip Public
-      - name: Get the tag name
-        run: echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> "${GITHUB_ENV}"
       - uses: softprops/action-gh-release@v3.0.6
         with:
-          name: v${{ env.TAG_NAME }}
+          name: v${{ github.ref_name }}
           files: |
             artifacts/macOS-portable.zip
           generate_release_notes: true
