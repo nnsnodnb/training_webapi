@@ -115,7 +115,10 @@ struct UserController: RouteCollection {
     } catch {
       throw Abort(.unauthorized)
     }
-
+    guard payload.authTime.value.addingTimeInterval(5 * 60) > Date.now else {
+      // 5分以上経過しているので再認証が必要
+      throw Abort(.forbidden, reason: "reauth_required")
+    }
     return Response()
   }
 
