@@ -4,13 +4,15 @@ import PackageDescription
 let package = Package(
   name: "Training",
   platforms: [
-    .macOS(.v13)
+    .macOS(.v26),
   ],
   dependencies: [
     .package(
       url: "https://github.com/tmthecoder/Argon2Swift.git",
       revision: "53543623fefe68461b7eeea03d7f96677c2fd76d", // v1.0.4
     ),
+    // 👤 Lightweight authentication framework for Swift
+    .package(url: "https://github.com/vapor/authentication.git", from: "3.0.0-beta"),
     // 🔑 JSON Web Token signing and verification with support for JWS and JWK.
     .package(url: "https://github.com/vapor/jwt.git", from: "5.2.0"),
     // 🗄 An ORM for SQL and NoSQL databases.
@@ -28,6 +30,7 @@ let package = Package(
       name: "Training",
       dependencies: [
         .argon2Swift,
+        .authentication,
         .fluent,
         .fluentSQLiteDriver,
         .jwt,
@@ -62,6 +65,9 @@ package.dependencies += [
 extension PackageDescription.Target.Dependency {
   static var argon2Swift: Self {
     .product(name: "Argon2Swift", package: "Argon2Swift")
+  }
+  static var authentication: Self {
+    .product(name: "Authentication", package: "authentication")
   }
   static var fluent: Self {
     .product(name: "Fluent", package: "fluent")
