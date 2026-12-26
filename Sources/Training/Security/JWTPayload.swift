@@ -15,7 +15,9 @@ struct JWTPayload: JWTKit::JWTPayload {
     case audience = "aud"
     case expiration = "exp"
     case issuedAt = "iat"
+    case authTime = "auth_time"
     case userID
+    case tokenType = "token_type"
   }
 
   // MARK: - Properties
@@ -23,27 +25,33 @@ struct JWTPayload: JWTKit::JWTPayload {
   var audience: AudienceClaim
   var expiration: ExpirationClaim
   var issuedAt: IssuedAtClaim
+  var authTime: AuthTimeClaim
   var userID: UUID
+  var tokenType: TokenTypeClaim
 
-  static func generateAccessToken(issuedAt: Date = .now, userID: UUID) -> Self {
+  static func generateAccessToken(issuedAt: Date = .now, authTime: Date, userID: UUID) -> Self {
     let expiration = issuedAt.addingTimeInterval(60 * 60) // 1 hour
     return .init(
       subject: .init(value: userID.uuidString),
       audience: .init(value: ["training-api"]),
       expiration: .init(value: expiration),
       issuedAt: .init(value: issuedAt),
+      authTime: .init(value: authTime),
       userID: userID,
+      tokenType: .init(value: "access"),
     )
   }
 
-  static func generateRefreshToken(issuedAt: Date = .now, userID: UUID) -> Self {
+  static func generateRefreshToken(issuedAt: Date = .now, authTime: Date, userID: UUID) -> Self {
     let expiration = issuedAt.addingTimeInterval(60 * 60 * 24 * 7) // 1 week
     return .init(
       subject: .init(value: userID.uuidString),
       audience: .init(value: ["training-api"]),
       expiration: .init(value: expiration),
       issuedAt: .init(value: issuedAt),
+      authTime: .init(value: authTime),
       userID: userID,
+      tokenType: .init(value: "refresh"),
     )
   }
 
@@ -58,5 +66,6 @@ struct JWTPayload: JWTKit::JWTPayload {
     if issuedAt.value > Date.now {
       throw JWTError.claimVerificationFailure(failedClaim: issuedAt, reason: "invalid")
     }
+    try tokenType.verifyTokenType()
   }
 }

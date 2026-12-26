@@ -59,7 +59,7 @@ paths:
         - user
       summary: アクセストークンの更新
       description: |
-        リフレッシュトークンをペイロードに入れて送信することでアクセストークンを更新することができます。
+        リフレッシュトークンをペイロードに入れて送信することでアクセストークンを更新することができます。  
         リフレッシュトークンも毎回更新されます。
       operationId: refreshAuthTokens
       requestBody:
@@ -93,6 +93,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /v1/users/me/totp/:
+    post:
+      tags:
+        - user
+      summary: TOTP設定の追加
+      description: |
+        認証中のユーザーにTOTP設定を追加します。  
+        認証から5分以上経過していたら **403 Forbidden** エラーを発生します。  
+        `POST /v1/users/me/reauth/` に送信し、認証を更新してください。
+      operationId: createUsersTOTP
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: TOTPコードの作成完了
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 再認証が必要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReauthRequiredError'
   # Task
   /v1/tasks/:
     get:
@@ -748,6 +775,18 @@ components:
       properties:
         reason:
           type: string
+        error:
+          type: boolean
+          example: true
+      required:
+        - reason
+        - error
+    ReauthRequiredError:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: reauth_required
         error:
           type: boolean
           example: true

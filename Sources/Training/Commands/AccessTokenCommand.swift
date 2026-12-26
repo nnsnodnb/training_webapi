@@ -65,7 +65,9 @@ struct AccessTokenCommand: AsyncCommand {
       guard try await User.find(userID, on: context.application.db) != nil else {
         throw Error.notFoundUser
       }
-      let accessToken = try await context.application.jwt.keys.sign(JWTPayload.generateAccessToken(userID: userID))
+      let accessToken = try await context.application.jwt.keys.sign(
+        JWTPayload.generateAccessToken(authTime: .now, userID: userID)
+      )
       context.console.output(accessToken, style: .success, newLine: true)
     } catch let error as Error {
       context.console.output(error.description, style: .error, newLine: true)

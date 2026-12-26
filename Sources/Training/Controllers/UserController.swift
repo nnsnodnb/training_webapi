@@ -17,10 +17,12 @@ struct UserController: RouteCollection {
     users.post("sign-in", use: signIn)
     users.post("refresh", use: refresh)
 
-    let usersProtected = users.grouped(JWTBearerAuthenticator())
+    users.grouped(JWTBearerAuthenticator())
       .grouped(UserDTO.guardMiddleware())
-
-    usersProtected.delete("me", use: deleteMe)
+      .group("me") { userMe in
+        userMe.delete(use: deleteMe)
+        userMe.post("totp", use: createTOTP)
+      }
   }
 
   @Sendable
@@ -60,7 +62,7 @@ struct UserController: RouteCollection {
     }
     request.auth.login(authenticateUser)
 
-    let tokens = try await generateTokens(request: request, userID: authenticateUser.id!)
+    let tokens = try await generateTokens(request: request, authTime: .now, userID: authenticateUser.id!)
     let res = Response(status: .ok)
     try res.content.encode(tokens, as: .json)
     return res
@@ -84,7 +86,7 @@ struct UserController: RouteCollection {
       return Response(status: .notFound)
     }
     request.auth.login(user.toDTO())
-    let tokens = try await generateTokens(request: request, userID: payload.userID)
+    let tokens = try await generateTokens(request: request, authTime: payload.authTime.value, userID: payload.userID)
     let response = Response(status: .ok)
     try response.content.encode(tokens, as: .json)
     return response
@@ -104,13 +106,27 @@ struct UserController: RouteCollection {
     return Response(status: .noContent)
   }
 
-  private func generateTokens(request: Request, userID: UUID) async throws -> Tokens {
+  @Sendable
+  func createTOTP(request: Request) async throws -> Response {
+    let user = try request.auth.require(UserDTO.self).toModel()
+    let payload: JWTPayload
+    do {
+      payload = try await request.jwt.verify(as: JWTPayload.self)
+    } catch {
+      throw Abort(.unauthorized)
+    }
+
+    return Response()
+  }
+
+  private func generateTokens(request: Request, authTime: Date?, userID: UUID) async throws -> Tokens {
     let issuedAt = Date.now
+    let authTime = authTime ?? issuedAt
     async let refreshToken = try request.jwt.sign(
-      JWTPayload.generateRefreshToken(issuedAt: issuedAt, userID: userID)
+      JWTPayload.generateRefreshToken(issuedAt: issuedAt, authTime: authTime, userID: userID)
     )
     async let accessToken = try request.jwt.sign(
-      JWTPayload.generateAccessToken(issuedAt: issuedAt, userID: userID)
+      JWTPayload.generateAccessToken(issuedAt: issuedAt, authTime: authTime, userID: userID)
     )
     let tokens = Tokens(refreshToken: try await refreshToken, accessToken: try await accessToken)
 

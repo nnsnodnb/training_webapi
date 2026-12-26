@@ -96,7 +96,7 @@ struct TestUserController {
         .POST,
         "v1/users/refresh/",
         beforeRequest: { request in
-          let payload = JWTPayload.generateRefreshToken(userID: try user.requireID())
+          let payload = JWTPayload.generateRefreshToken(authTime: .now, userID: try user.requireID())
           let refreshToken = try await app.jwt.keys.sign(payload)
           let body = RefreshToken(refresh: refreshToken)
           try request.content.encode(body)
@@ -125,7 +125,7 @@ struct TestUserController {
         .DELETE,
         "v1/users/me/",
         beforeRequest: { request in
-          let payload = JWTPayload.generateAccessToken(userID: userID)
+          let payload = JWTPayload.generateAccessToken(authTime: .now, userID: userID)
           let accessToken = try await app.jwt.keys.sign(payload)
           request.headers.bearerAuthorization = .init(token: accessToken)
         },
