@@ -36,7 +36,7 @@ final class TOTP: Model, @unchecked Sendable {
   init() {
   }
 
-  init(id: UUID? = nil, key: Data, state: State, userID: User.IDValue, created: Date?, updated: Date?) {
+  init(id: UUID? = nil, key: Data, state: State, userID: User.IDValue, created: Date? = nil, updated: Date? = nil) {
     self.id = id
     self.key = key
     self.state = state
