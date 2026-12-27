@@ -15,13 +15,17 @@ struct UserController: RouteCollection {
     let users = routes.grouped("v1", "users")
 
     users.post("sign-in", use: signIn)
+    users.post("sign-in", "totp", use: signInTOTP)
     users.post("refresh", use: refresh)
 
-    users.grouped(JWTBearerAuthenticator())
+    let usersProtected = users.grouped(JWTBearerAuthenticator())
       .grouped(UserDTO.guardMiddleware())
-      .group("me") { userMe in
-        userMe.delete(use: deleteMe)
-      }
+
+    usersProtected.post("reauth", use: reauth)
+
+    usersProtected.group("me") { userMe in
+      userMe.delete(use: deleteMe)
+    }
   }
 
   @Sendable
@@ -82,6 +86,12 @@ struct UserController: RouteCollection {
   }
 
   @Sendable
+  func signInTOTP(request: Request) async throws -> Response {
+    // TODO: 実装
+    .init()
+  }
+
+  @Sendable
   func refresh(request: Request) async throws -> Response {
     try RefreshValidator.validate(content: request)
     let data = try request.content.decode(RefreshToken.self, as: .json)
@@ -103,6 +113,12 @@ struct UserController: RouteCollection {
     let response = Response(status: .ok)
     try response.content.encode(tokens, as: .json)
     return response
+  }
+
+  @Sendable
+  func reauth(request: Request) async throws -> Response {
+    // TODO: 実装
+    .init()
   }
 
   @Sendable

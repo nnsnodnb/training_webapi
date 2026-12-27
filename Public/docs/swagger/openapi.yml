@@ -52,7 +52,39 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: TOTPが必要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MFARequiredError'
+  /v1/users/sign-in/totp/:
+    post:
+      tags:
+        - user
+      summary: TOTPによるサインインの確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/sign-in/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとにこちらで再度 TOTP コードを送信します。
+      operationId: signInTOTP
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignInTOTP'
+      responses:
+        '200':
+          description: サインイン成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: サインイン失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/users/refresh/:
     post:
       tags:
@@ -716,6 +748,16 @@ components:
       required:
         - username
         - password
+    SignInTOTP:
+      type: object
+      properties:
+        mfa_token:
+          type: string
+        code:
+          type: string
+      required:
+        - mfa_token
+        - code
     RefreshAuthTokens:
       type: object
       properties:
