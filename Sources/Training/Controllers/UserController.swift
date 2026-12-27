@@ -21,7 +21,6 @@ struct UserController: RouteCollection {
       .grouped(UserDTO.guardMiddleware())
       .group("me") { userMe in
         userMe.delete(use: deleteMe)
-        userMe.post("totp", use: createTOTP)
       }
   }
 
@@ -104,22 +103,6 @@ struct UserController: RouteCollection {
       try? FileManager.default.removeItem(atPath: userDirectory)
     }
     return Response(status: .noContent)
-  }
-
-  @Sendable
-  func createTOTP(request: Request) async throws -> Response {
-    let user = try request.auth.require(UserDTO.self).toModel()
-    let payload: JWTPayload
-    do {
-      payload = try await request.jwt.verify(as: JWTPayload.self)
-    } catch {
-      throw Abort(.unauthorized)
-    }
-    guard payload.authTime.value.addingTimeInterval(5 * 60) > Date.now else {
-      // 5分以上経過しているので再認証が必要
-      throw Abort(.forbidden, reason: "reauth_required")
-    }
-    return Response()
   }
 
   private func generateTokens(request: Request, authTime: Date?, userID: UUID) async throws -> Tokens {

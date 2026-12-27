@@ -94,6 +94,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
   /v1/users/me/totp/:
+    get:
+      tags:
+        - user
+      summary: TOTP設定の取得
+      description: 認証中のユーザーのTOTP設定を取得します。
+      operationId: getUsersTOTP
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: TOTP設定の取得成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TOTP'
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: TOTP設定が見つからない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     post:
       tags:
         - user
@@ -101,13 +128,18 @@ paths:
       description: |
         認証中のユーザーにTOTP設定を追加します。  
         認証から5分以上経過していたら **403 Forbidden** エラーを発生します。  
-        `POST /v1/users/me/reauth/` に送信し、認証を更新してください。
+        `POST /v1/users/me/reauth/` に送信し、認証を更新してください。  
+        レスポンスを受けたら5分以内に `POST /v1/users/me/totp/confirm/` にコードを送信してください。
       operationId: createUsersTOTP
       security:
         - bearerAuth: []
       responses:
         '201':
           description: TOTPコードの作成完了
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TOTP'
         '401':
           description: 未認証
           content:
@@ -120,6 +152,84 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReauthRequiredError'
+        '409':
+          description: すでにTOTPが登録されている
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    example: totp_already_registered
+                  error:
+                    type: boolean
+                    example: true
+                required:
+                  - reason
+                  - error
+    delete:
+      tags:
+        - user
+      summary: TOTPの削除
+      description: |
+        認証中のユーザーのTOTP設定を削除します。  
+        認証から5分以上経過していたら **403 Forbidden** エラーを発生します。  
+        `POST /v1/users/me/reauth/` に送信し、認証を更新してください。  
+      operationId: deleteUsersTOTP
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: TOTP削除成功
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 再認証が必要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReauthRequiredError'
+        '404':
+          description: TOTP設定が見つからない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/users/me/totp/confirm/:
+    post:
+      tags:
+        - user
+      summary: TOTPの確認
+      description: |
+        `POST /v1/users/me/totp/` で作成したあとにこのエンドポイントに認証コードを送信してください。
+      operationId: confirmUsersTOTP
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmTOTPCode'
+      responses:
+        '200':
+          description: 'TOTP確認成功'
+        '400':
+          description: 'クライアントエラー'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   # Task
   /v1/tasks/:
     get:
@@ -626,6 +736,48 @@ components:
       required:
         - refresh
         - access
+    TOTP:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        uri:
+          type: string
+          format: uri
+          description: 作成時レスポンスのみに追加されます。
+          example: 'otpauth://totp/training-api:theUser@127.0.0.1:8080?secret=XXXXXXXXXX&issuer=training-api&algorithm=SHA256&digits=6&period=30'
+        state:
+          $ref: '#/components/schemas/TOTPState'
+        user:
+          $ref: '#/components/schemas/User'
+        created:
+          type: number
+          format: double
+          example: 1787054647
+        updated:
+          type: number
+          format: double
+          example: 1787054647
+      required:
+        - id
+        - state
+        - user
+        - created
+        - updated
+    TOTPState:
+      type: string
+      enum:
+        - pending
+        - enabled
+    ConfirmTOTPCode:
+      type: object
+      properties:
+        code:
+          type: string
+          example: "012345"
+      required:
+        - code
     TaskPagingResponse:
       type: object
       properties:
