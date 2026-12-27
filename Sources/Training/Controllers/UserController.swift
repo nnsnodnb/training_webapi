@@ -35,6 +35,7 @@ struct UserController: RouteCollection {
     let authenticateUser: UserDTO
     // swiftlint:disable:next first_where
     if let user = try await User.query(on: request.db)
+      .join(TOTP.self, on: \TOTP.$user.$id == \User.$id, method: .left)
       .filter(\.$username == username)
       .first() {
       do {
@@ -49,6 +50,19 @@ struct UserController: RouteCollection {
         let body = ErrorResponse(error: "ユーザー名またはパスワードが間違っています。")
         let response = Response(status: .badRequest)
         try response.content.encode(body, as: .json)
+        return response
+      }
+      // 有効なTOTP設定があれば必須にする
+      if let totp = try? user.joined(TOTP.self), totp.state == .enabled {
+        let response = Response(status: .unauthorized)
+        let userID = try user.requireID()
+        let authTime = Date.now
+        let mfaToken = try await request.jwt.sign(
+          JWTPayload.generateMFAToken(issuedAt: authTime, authTime: authTime, userID: userID)
+        )
+
+        let content = MFARequiredErrorResponse(mfaToken: mfaToken)
+        try response.content.encode(content)
         return response
       }
       authenticateUser = user.toDTO()

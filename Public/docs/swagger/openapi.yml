@@ -933,6 +933,21 @@ components:
       required:
         - reason
         - error
+    MFARequiredError:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: mfa_required
+        error:
+          type: boolean
+          example: true
+        mfa_token:
+          type: string
+      required:
+        - reason
+        - error
+        - mfa_token
     ReauthRequiredError:
       type: object
       properties:

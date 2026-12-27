@@ -55,6 +55,19 @@ struct JWTPayload: JWTKit::JWTPayload {
     )
   }
 
+  static func generateMFAToken(issuedAt: Date = .now, authTime: Date, userID: UUID) -> Self {
+    let expiration = issuedAt.addingTimeInterval(5 * 60) // 5 minutes
+    return .init(
+      subject: .init(value: userID.uuidString),
+      audience: .init(value: ["training-api"]),
+      expiration: .init(value: expiration),
+      issuedAt: .init(value: issuedAt),
+      authTime: .init(value: authTime),
+      userID: userID,
+      tokenType: .init(value: "mfa"),
+    )
+  }
+
   func verify(using algorithm: some JWTAlgorithm) async throws {
     if subject.value != userID.uuidString {
       throw JWTError.claimVerificationFailure(failedClaim: subject, reason: "invalid")
