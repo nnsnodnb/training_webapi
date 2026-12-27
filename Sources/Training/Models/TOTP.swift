@@ -10,7 +10,7 @@ import Foundation
 import Vapor
 
 final class TOTP: Model, @unchecked Sendable {
-  // MARK: - Stateu
+  // MARK: - State
   public enum State: String, CaseIterable, Codable {
     case pending
     case enabled
