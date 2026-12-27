@@ -85,6 +85,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
   /v1/users/refresh/:
     post:
       tags:

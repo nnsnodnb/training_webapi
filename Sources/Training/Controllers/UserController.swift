@@ -6,6 +6,8 @@
 //
 
 import Argon2Swift
+import Authentication
+import Crypto
 import Fluent
 import JWT
 import Vapor
@@ -87,8 +89,40 @@ struct UserController: RouteCollection {
 
   @Sendable
   func signInTOTP(request: Request) async throws -> Response {
-    // TODO: 実装
-    .init()
+    try SignInTOTPValidator.validate(content: request)
+    let data = try request.content.decode(MFAToken.self, as: .json)
+
+    let payload: JWTPayload
+    do {
+      payload = try await request.jwt.verify(data.mfaToken, as: JWTPayload.self)
+      guard payload.tokenType == "mfa" else {
+        throw Abort(.badRequest, reason: "invalid_mfa_token")
+      }
+    } catch {
+      throw Abort(.badRequest, reason: "invalid_mfa_token")
+    }
+    // 有効なTOTP設定がなければ終了
+    guard let totp = try await TOTP.query(on: request.db)
+      .join(User.self, on: \TOTP.$user.$id == \User.$id)
+      .filter(User.self, \.$id == payload.userID)
+      .filter(TOTP.self, \.$state == .enabled)
+      .with(\.$user)
+      .first()
+    else {
+      throw Abort(.conflict, reason: "totp_not_registered")
+    }
+
+    let key = SymmetricKey(data: totp.key)
+    let authenticator = Authentication::TOTP(key: key, digest: .sha256, digits: .six, interval: 30)
+    guard authenticator.generate(time: .now, range: 1).contains(data.code) else {
+      throw Abort(.badRequest, reason: "invalid_code")
+    }
+    request.auth.login(totp.user.toDTO())
+
+    let tokens = try await generateTokens(request: request, authTime: .now, userID: payload.userID)
+    let response = Response(status: .ok)
+    try response.content.encode(tokens, as: .json)
+    return response
   }
 
   @Sendable
@@ -99,6 +133,9 @@ struct UserController: RouteCollection {
     let payload: JWTPayload
     do {
       payload = try await request.jwt.verify(data.refresh, as: JWTPayload.self)
+      guard payload.tokenType == "refresh" else {
+        throw Abort(.badRequest)
+      }
     } catch {
       let body = ErrorResponse(error: "refreshが無効または期限切れです。")
       let response = Response(status: .badRequest)
