@@ -18,6 +18,7 @@ struct TestUserController {
     let dto = UserDTO(username: "nnsnodnb", password: "very_secret_password")
 
     try await withMigrationApp { app in
+      var tokens: Tokens?
       try await app.testing().test(
         .POST,
         "v1/users/sign-in/",
@@ -26,11 +27,38 @@ struct TestUserController {
         },
         afterResponse: { response in
           #expect(response.status == .ok)
-          let tokens = try response.content.decode(Tokens.self)
-          #expect(!tokens.refreshToken.isEmpty)
-          #expect(!tokens.accessToken.isEmpty)
+          let actual = try response.content.decode(Tokens.self)
+          tokens = actual
+          #expect(!actual.refreshToken.isEmpty)
+          #expect(!actual.accessToken.isEmpty)
         },
       )
+
+      let unwrappedTokens = try #require(tokens)
+      // swiftlint:disable:next first_where
+      let user = try await User.query(on: app.db)
+        .filter(\.$username == "nnsnodnb")
+        .first()
+      let unwrappedUser = try #require(user)
+      let userID = try unwrappedUser.requireID()
+
+      let refreshTokenPayload = try await app.jwt.keys.verify(unwrappedTokens.refreshToken, as: JWTPayload.self)
+      #expect(refreshTokenPayload.subject.value == userID.uuidString)
+      #expect(refreshTokenPayload.audience.value == ["training-api"])
+      #expect(refreshTokenPayload.expiration.value > Date.now)
+      #expect(refreshTokenPayload.issuedAt.value < Date.now)
+      #expect(refreshTokenPayload.authTime.value < Date.now)
+      #expect(refreshTokenPayload.userID == userID)
+      #expect(refreshTokenPayload.tokenType.value == "refresh")
+
+      let accessTokenPayload = try await app.jwt.keys.verify(unwrappedTokens.accessToken, as: JWTPayload.self)
+      #expect(accessTokenPayload.subject.value == userID.uuidString)
+      #expect(accessTokenPayload.audience.value == ["training-api"])
+      #expect(accessTokenPayload.expiration.value > Date.now)
+      #expect(accessTokenPayload.issuedAt.value < Date.now)
+      #expect(accessTokenPayload.authTime.value < Date.now)
+      #expect(accessTokenPayload.userID == userID)
+      #expect(accessTokenPayload.tokenType.value == "access")
     }
   }
 
@@ -92,22 +120,47 @@ struct TestUserController {
       let user = dto.toModel()
       try await user.save(on: app.db)
 
+      let authTime = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
+      var tokens: Tokens?
+
       try await app.testing().test(
         .POST,
         "v1/users/refresh/",
         beforeRequest: { request in
-          let payload = JWTPayload.generateRefreshToken(authTime: .now, userID: try user.requireID())
+          let payload = JWTPayload.generateRefreshToken(authTime: authTime, userID: try user.requireID())
           let refreshToken = try await app.jwt.keys.sign(payload)
           let body = RefreshToken(refresh: refreshToken)
           try request.content.encode(body)
         },
         afterResponse: { response in
           #expect(response.status == .ok)
-          let tokens = try response.content.decode(Tokens.self)
-          #expect(!tokens.refreshToken.isEmpty)
-          #expect(!tokens.accessToken.isEmpty)
+          let actual = try response.content.decode(Tokens.self)
+          tokens = actual
+          #expect(!actual.refreshToken.isEmpty)
+          #expect(!actual.accessToken.isEmpty)
         },
       )
+
+      let unwrappedTokens = try #require(tokens)
+      let userID = try user.requireID()
+
+      let refreshTokenPayload = try await app.jwt.keys.verify(unwrappedTokens.refreshToken, as: JWTPayload.self)
+      #expect(refreshTokenPayload.subject.value == userID.uuidString)
+      #expect(refreshTokenPayload.audience.value == ["training-api"])
+      #expect(refreshTokenPayload.expiration.value > Date.now)
+      #expect(refreshTokenPayload.issuedAt.value < Date.now)
+      #expect(refreshTokenPayload.authTime.value == authTime)
+      #expect(refreshTokenPayload.userID == userID)
+      #expect(refreshTokenPayload.tokenType.value == "refresh")
+
+      let accessTokenPayload = try await app.jwt.keys.verify(unwrappedTokens.accessToken, as: JWTPayload.self)
+      #expect(accessTokenPayload.subject.value == userID.uuidString)
+      #expect(accessTokenPayload.audience.value == ["training-api"])
+      #expect(accessTokenPayload.expiration.value > Date.now)
+      #expect(accessTokenPayload.issuedAt.value < Date.now)
+      #expect(accessTokenPayload.authTime.value == authTime)
+      #expect(accessTokenPayload.userID == userID)
+      #expect(accessTokenPayload.tokenType.value == "access")
     }
   }
 

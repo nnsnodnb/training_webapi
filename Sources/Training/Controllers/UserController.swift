@@ -106,7 +106,7 @@ struct UserController: RouteCollection {
   }
 
   private func generateTokens(request: Request, authTime: Date?, userID: UUID) async throws -> Tokens {
-    let issuedAt = Date.now
+    let issuedAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
     let authTime = authTime ?? issuedAt
     async let refreshToken = try request.jwt.sign(
       JWTPayload.generateRefreshToken(issuedAt: issuedAt, authTime: authTime, userID: userID)
