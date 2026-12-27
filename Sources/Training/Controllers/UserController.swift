@@ -95,7 +95,7 @@ struct UserController: RouteCollection {
     let payload: JWTPayload
     do {
       payload = try await request.jwt.verify(data.mfaToken, as: JWTPayload.self)
-      guard payload.tokenType == "mfa" else {
+      guard payload.tokenType.isMFAToken else {
         throw Abort(.badRequest, reason: "invalid_mfa_token")
       }
     } catch {
@@ -133,7 +133,7 @@ struct UserController: RouteCollection {
     let payload: JWTPayload
     do {
       payload = try await request.jwt.verify(data.refresh, as: JWTPayload.self)
-      guard payload.tokenType == "refresh" else {
+      guard payload.tokenType.isRefreshToken else {
         throw Abort(.badRequest)
       }
     } catch {
