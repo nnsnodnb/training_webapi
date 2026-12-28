@@ -22,12 +22,15 @@ struct TokenTypeClaim: JWTClaim, Equatable, ExpressibleByStringLiteral {
   var isRefreshToken: Bool {
     value == "refresh"
   }
-  var isMFAToken: Bool {
-    value == "mfa"
+  var isSignInMFAToken: Bool {
+    value == "sign_in_mfa"
+  }
+  var isReauthMFAToken: Bool {
+    value == "reauth_mfa"
   }
 
   func verifyTokenType() throws {
-    guard Set(["access", "refresh", "mfa"]).contains(value) else {
+    guard Set(["access", "refresh", "sign_in_mfa", "reauth_mfa"]).contains(value) else {
       throw JWTError.claimVerificationFailure(failedClaim: self, reason: "invalid")
     }
   }

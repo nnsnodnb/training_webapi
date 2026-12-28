@@ -55,7 +55,7 @@ struct JWTPayload: JWTKit::JWTPayload {
     )
   }
 
-  static func generateMFAToken(issuedAt: Date = .now, authTime: Date, userID: UUID) -> Self {
+  static func generateSignInMFAToken(issuedAt: Date = .now, authTime: Date, userID: UUID) -> Self {
     let expiration = issuedAt.addingTimeInterval(5 * 60) // 5 minutes
     return .init(
       subject: .init(value: userID.uuidString),
@@ -64,7 +64,20 @@ struct JWTPayload: JWTKit::JWTPayload {
       issuedAt: .init(value: issuedAt),
       authTime: .init(value: authTime),
       userID: userID,
-      tokenType: .init(value: "mfa"),
+      tokenType: .init(value: "sign_in_mfa"),
+    )
+  }
+
+  static func generateReauthMFAToken(issuedAt: Date = .now, authTime: Date, userID: UUID) -> Self {
+    let expiration = issuedAt.addingTimeInterval(5 * 60) // 5 minutes
+    return .init(
+      subject: .init(value: userID.uuidString),
+      audience: .init(value: ["training-api"]),
+      expiration: .init(value: expiration),
+      issuedAt: .init(value: issuedAt),
+      authTime: .init(value: authTime),
+      userID: userID,
+      tokenType: .init(value: "reauth_mfa"),
     )
   }
 

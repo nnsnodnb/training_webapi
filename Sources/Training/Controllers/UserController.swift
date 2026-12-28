@@ -64,7 +64,7 @@ struct UserController: RouteCollection {
         let userID = try user.requireID()
         let authTime = Date.now
         let mfaToken = try await request.jwt.sign(
-          JWTPayload.generateMFAToken(issuedAt: authTime, authTime: authTime, userID: userID)
+          JWTPayload.generateSignInMFAToken(issuedAt: authTime, authTime: authTime, userID: userID)
         )
 
         let content = MFARequiredErrorResponse(mfaToken: mfaToken)
@@ -95,7 +95,7 @@ struct UserController: RouteCollection {
     let payload: JWTPayload
     do {
       payload = try await request.jwt.verify(data.mfaToken, as: JWTPayload.self)
-      guard payload.tokenType.isMFAToken else {
+      guard payload.tokenType.isSignInMFAToken else {
         throw Abort(.badRequest, reason: "invalid_mfa_token")
       }
     } catch {
@@ -154,8 +154,43 @@ struct UserController: RouteCollection {
 
   @Sendable
   func reauth(request: Request) async throws -> Response {
-    // TODO: 実装
-    .init()
+    let user = try request.auth.require(UserDTO.self).toModel()
+    let userID = try user.requireID()
+
+    try ReauthValidator.validate(content: request)
+    let dto = try request.content.decode(UserDTO.self, as: .json)
+    guard let password = dto.password else {
+      throw Abort(.internalServerError)
+    }
+    // パスワードの検証
+    guard try Argon2Swift.verifyHashString(password: password, hash: user.password) else {
+      let body = ErrorResponse(error: "ユーザー名またはパスワードが間違っています。")
+      let response = Response(status: .badRequest)
+      try response.content.encode(body, as: .json)
+      return response
+    }
+    // 有効なTOTP設定がなければトークンを発行する
+    // swiftlint:disable:next contains_over_first_not_nil
+    guard try await TOTP.query(on: request.db) // swiftlint:disable:this first_where
+      .filter(\.$user.$id == userID)
+      .filter(\.$state == .enabled)
+      .first() == nil
+    else {
+      let response = Response(status: .unauthorized)
+      let authTime = Date.now
+      let mfaToken = try await request.jwt.sign(
+        JWTPayload.generateReauthMFAToken(issuedAt: authTime, authTime: authTime, userID: userID)
+      )
+
+      let content = MFARequiredErrorResponse(mfaToken: mfaToken)
+      try response.content.encode(content)
+      return response
+    }
+
+    let response = Response(status: .ok)
+    let tokens = try await generateTokens(request: request, authTime: .now, userID: userID)
+    try response.content.encode(tokens, as: .json)
+    return response
   }
 
   @Sendable
