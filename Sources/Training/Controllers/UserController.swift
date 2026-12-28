@@ -19,6 +19,8 @@ struct UserController: RouteCollection {
     users.post("sign-in", use: signIn)
     // POST /v1/users/sign-in/totp/
     users.post("sign-in", "totp", use: signInTOTP)
+    // TODO: POST /v1/users/sign-in/recovery-code/
+    // users.post("sign-in", "recovery-code", use: <#T##(Request) async throws -> AsyncResponseEncodable#>)
     // POST /v1/users/refresh/
     users.post("refresh", use: refresh)
 
