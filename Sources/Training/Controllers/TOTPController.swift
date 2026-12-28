@@ -143,6 +143,7 @@ struct TOTPController: RouteCollection {
 
     totp.state = .enabled
     try await totp.save(on: request.db)
+    // FIXME: リカバリーコードの発行
 
     return Response(status: .ok)
   }
