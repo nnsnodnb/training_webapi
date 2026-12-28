@@ -84,7 +84,20 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
         '409':
           description: 有効なTOTPがない
           content:
