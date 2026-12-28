@@ -97,7 +97,7 @@ struct UserController: RouteCollection {
 
   @Sendable
   func signInTOTP(request: Request) async throws -> Response {
-    try SignInTOTPValidator.validate(content: request)
+    try AuthTOTPValidator.validate(content: request)
     let data = try request.content.decode(MFAToken.self, as: .json)
 
     let payload: JWTPayload
@@ -172,7 +172,7 @@ struct UserController: RouteCollection {
     }
     // パスワードの検証
     guard try Argon2Swift.verifyHashString(password: password, hash: user.password) else {
-      let body = ErrorResponse(error: "ユーザー名またはパスワードが間違っています。")
+      let body = ErrorResponse(error: "パスワードが間違っています。")
       let response = Response(status: .badRequest)
       try response.content.encode(body, as: .json)
       return response
@@ -203,7 +203,39 @@ struct UserController: RouteCollection {
 
   @Sendable
   func reauthTOTP(request: Request) async throws -> Response {
-    .init()
+    let data = try request.content.decode(MFAToken.self, as: .json)
+
+    let payload: JWTPayload
+    do {
+      payload = try await request.jwt.verify(data.mfaToken, as: JWTPayload.self)
+      guard payload.tokenType.isReauthMFAToken else {
+        throw Abort(.badRequest, reason: "invalid_mfa_token")
+      }
+    } catch {
+      throw Abort(.badRequest, reason: "invalid_mfa_token")
+    }
+    // 有効なTOTP設定がなければ終了
+    guard let totp = try await TOTP.query(on: request.db)
+      .join(User.self, on: \TOTP.$user.$id == \User.$id)
+      .filter(User.self, \.$id == payload.userID)
+      .filter(TOTP.self, \.$state == .enabled)
+      .with(\.$user)
+      .first()
+    else {
+      throw Abort(.conflict, reason: "totp_not_registered")
+    }
+
+    let key = SymmetricKey(data: totp.key)
+    let authenticator = Authentication::TOTP(key: key, digest: .sha256, digits: .six, interval: 30)
+    guard authenticator.generate(time: .now, range: 1).contains(data.code) else {
+      throw Abort(.badRequest, reason: "invalid_code")
+    }
+    request.auth.login(totp.user.toDTO())
+
+    let tokens = try await generateTokens(request: request, authTime: payload.authTime.value, userID: payload.userID)
+    let response = Response(status: .ok)
+    try response.content.encode(tokens, as: .json)
+    return response
   }
 
   @Sendable

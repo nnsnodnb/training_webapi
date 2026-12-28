@@ -73,7 +73,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SignInTOTP'
+              $ref: '#/components/schemas/AuthTOTP'
       responses:
         '200':
           description: サインイン成功
@@ -181,6 +181,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /v1/users/reauth/totp/:
+    post:
+      tags:
+        - user
+      summary: TOTPによるユーザーの再認証の確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/reauth/` でユーザーの再認証を行ったとき、 `Unauthorized` エラーが発生したあとにこちらで再度 TOTP コードを送信します。
+      operationId: reauthUserTOTP
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: サインイン成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: サインイン失敗
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
   /v1/users/me/:
     delete:
       tags:
@@ -823,7 +880,7 @@ components:
       required:
         - username
         - password
-    SignInTOTP:
+    AuthTOTP:
       type: object
       properties:
         mfa_token:
