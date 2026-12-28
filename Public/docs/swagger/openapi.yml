@@ -381,6 +381,10 @@ paths:
       responses:
         '200':
           description: 'TOTP確認成功'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmedTOTPResponse'
         '400':
           description: 'クライアントエラー'
           content:
@@ -952,6 +956,19 @@ components:
           example: "012345"
       required:
         - code
+    ConfirmedTOTPResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          array:
+          items:
+            type: string
+            example: XXXX-XXXX-XXXX
+          minItems: 10
+          maxItems: 10
+      required:
+        - items
     TaskPagingResponse:
       type: object
       properties:

@@ -121,33 +121,49 @@ struct TOTPController: RouteCollection {
   @Sendable
   func confirmTOTP(request: Request) async throws -> Response {
     let userID = try request.auth.require(UserDTO.self).toModel().requireID()
-    guard let totp = try await TOTP.query(on: request.db)
-      .join(User.self, on: \TOTP.$user.$id == \User.$id)
-      .filter(User.self, \.$id == userID)
-      .filter(TOTP.self, \.$state == .pending)
-      .with(\.$user)
-      .first()
-    else {
-      throw Abort(.badRequest)
-    }
-    // 5分以上経過しているので確認を無効とする
-    guard let created = totp.created, created.addingTimeInterval(5 * 60) > Date.now else {
-      try await totp.delete(on: request.db)
-      throw Abort(.badRequest, reason: "expired_confirm")
+
+    let result = try await request.db.transaction { database in
+      guard let totp = try await TOTP.query(on: database)
+        .join(User.self, on: \TOTP.$user.$id == \User.$id)
+        .filter(User.self, \.$id == userID)
+        .filter(TOTP.self, \.$state == .pending)
+        .with(\.$user)
+        .first()
+      else {
+        throw Abort(.badRequest)
+      }
+      // 5分以上経過しているので確認を無効とする
+      guard let created = totp.created, created.addingTimeInterval(5 * 60) > Date.now else {
+        try await totp.delete(on: database)
+        throw Abort(.badRequest, reason: "expired_mfa_token")
+      }
+
+      try ConfirmTOTPValidator.validate(content: request)
+      let dto = try request.content.decode(TOTPDTO.Input.self)
+      let key = SymmetricKey(data: totp.key)
+      let authenticator = Authentication::TOTP(key: key, digest: .sha256, digits: .six, interval: 30)
+      guard authenticator.generate(time: .now, range: 1).contains(dto.code) else {
+        throw Abort(.badRequest, reason: "invalid_code")
+      }
+
+      totp.state = .enabled
+      // リカバリーコードの発行
+      let codes = (0..<10).map { _ in RecoveryCode.generate() }
+      let models = codes.map { code in
+        let model = RecoveryCode()
+        model.code = RecoveryCode.hashed(code)
+        model.$user.id = userID
+        return model
+      }
+
+      try await totp.save(on: database)
+      try await models.create(on: database)
+      // ユーザーには生のものを返す
+      return ListResponse<String>(items: codes)
     }
 
-    try ConfirmTOTPValidator.validate(content: request)
-    let dto = try request.content.decode(TOTPDTO.Input.self)
-    let key = SymmetricKey(data: totp.key)
-    let authenticator = Authentication::TOTP(key: key, digest: .sha256, digits: .six, interval: 30)
-    guard authenticator.generate(time: .now, range: 1).contains(dto.code) else {
-      throw Abort(.badRequest, reason: "invalid_code")
-    }
-
-    totp.state = .enabled
-    try await totp.save(on: request.db)
-    // FIXME: リカバリーコードの発行
-
-    return Response(status: .ok)
+    let response = Response(status: .ok)
+    try response.content.encode(result, as: .json)
+    return response
   }
 }
