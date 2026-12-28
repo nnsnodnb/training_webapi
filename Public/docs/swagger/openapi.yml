@@ -32,8 +32,10 @@ paths:
         - user
       summary: サインイン
       description: |
-        ユーザー名とパスワードの一致でリフレッシュトークンとアクセストークンを取得します。
-        サインインと新規登録はこのエンドポイントで行います。
+        ユーザー名とパスワードの一致でリフレッシュトークンとアクセストークンを取得します。  
+        サインインと新規登録はこのエンドポイントで行います。  
+        ログイン使用としたとき有効な TOTP があるときは `Unauthorized` エラーを発生させます。  
+        TOTP コードと `Unauthorized` エラーでレスポンスボディにある `mfa_token` と一緒に `POST /v1/users/sign-in/totp/` に送信してください。
       operationId: signIn
       requestBody:
         content:
@@ -136,6 +138,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthTokens'
+  /v1/users/reauth/:
+    post:
+      tags:
+        - user
+      summary: ユーザーの再認証
+      description: |
+        認証中のユーザーで再認証をする際に使用します。
+        有効なTOTPがあるとき
+      operationId: reauthUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        description: 再認証
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  example: 12345678
+                  minimum: 8
+              required:
+                - password
+      responses:
+        '200':
+          description: 再認証成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: 再認証失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/users/me/:
     delete:
       tags:
@@ -774,6 +819,7 @@ components:
         password:
           type: string
           example: 12345678
+          minimum: 8
       required:
         - username
         - password
