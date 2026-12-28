@@ -17,10 +17,13 @@ struct TOTPController: RouteCollection {
     let users = routes.grouped("v1", "users", "me", "totp")
       .grouped(JWTBearerAuthenticator())
       .grouped(UserDTO.guardMiddleware())
-
+    // GET /v1/users/me/totp/
     users.get(use: getTOTP)
+    // POST /v1/users/me/totp/
     users.post(use: createTOTP)
+    // DELETE /v1/users/me/totp/
     users.delete(use: deleteTOTP)
+    // POST /v1/users/me/totp/confirm/
     users.post("confirm", use: confirmTOTP)
   }
 

@@ -15,17 +15,25 @@ import Vapor
 struct UserController: RouteCollection {
   func boot(routes: any RoutesBuilder) throws {
     let users = routes.grouped("v1", "users")
-
+    // POST /v1/users/sign-in/
     users.post("sign-in", use: signIn)
+    // POST /v1/users/sign-in/totp/
     users.post("sign-in", "totp", use: signInTOTP)
+    // POST /v1/users/refresh/
     users.post("refresh", use: refresh)
 
     let usersProtected = users.grouped(JWTBearerAuthenticator())
       .grouped(UserDTO.guardMiddleware())
 
-    usersProtected.post("reauth", use: reauth)
+    usersProtected.group("reauth") { usersReauth in
+      // POST /v1/users/reauth/
+      usersReauth.post(use: reauth)
+      // POST /v1/users/reauth/totp/
+      usersReauth.post("totp", use: reauthTOTP)
+    }
 
     usersProtected.group("me") { userMe in
+      // DELETE /v1/users/me/
       userMe.delete(use: deleteMe)
     }
   }
@@ -191,6 +199,11 @@ struct UserController: RouteCollection {
     let tokens = try await generateTokens(request: request, authTime: .now, userID: userID)
     try response.content.encode(tokens, as: .json)
     return response
+  }
+
+  @Sendable
+  func reauthTOTP(request: Request) async throws -> Response {
+    .init()
   }
 
   @Sendable
