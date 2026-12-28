@@ -14,6 +14,9 @@ tags:
   - name: user
     summary: ユーザーアカウント操作
     description: ユーザー管理と認証に関する操作
+  - name: totp
+    summary: ユーザーの TOTP 設定
+    description: ユーザーの TOTP 管理に関する操作
   - name: task
     summary: タスク操作
     description: タスク管理に関する操作
@@ -259,7 +262,7 @@ paths:
   /v1/users/me/totp/:
     get:
       tags:
-        - user
+        - totp
       summary: TOTP設定の取得
       description: 認証中のユーザーのTOTP設定を取得します。
       operationId: getUsersTOTP
@@ -286,7 +289,7 @@ paths:
                 $ref: '#/components/schemas/Error'
     post:
       tags:
-        - user
+        - totp
       summary: TOTP設定の追加
       description: |
         認証中のユーザーにTOTP設定を追加します。  
@@ -333,7 +336,7 @@ paths:
                   - error
     delete:
       tags:
-        - user
+        - totp
       summary: TOTPの削除
       description: |
         認証中のユーザーのTOTP設定を削除します。  
@@ -366,7 +369,7 @@ paths:
   /v1/users/me/totp/confirm/:
     post:
       tags:
-        - user
+        - totp
       summary: TOTPの確認
       description: |
         `POST /v1/users/me/totp/` で作成したあとにこのエンドポイントに認証コードを送信してください。
