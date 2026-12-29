@@ -151,7 +151,6 @@ struct UserController: RouteCollection {
     } catch {
       throw Abort(.badRequest, reason: "invalid_mfa_token")
     }
-
     let tokens = try await request.db.transaction { database in
       // 有効なTOTP設定がなければ終了
       guard let totp = try await TOTP.query(on: database)
@@ -259,6 +258,8 @@ struct UserController: RouteCollection {
 
   @Sendable
   func reauthTOTP(request: Request) async throws -> Response {
+    let user = try request.auth.require(UserDTO.self).toModel()
+    let userID = try user.requireID()
     let data = try request.content.decode(MFAToken.self, as: .json)
 
     let payload: JWTPayload
@@ -269,6 +270,9 @@ struct UserController: RouteCollection {
       }
     } catch {
       throw Abort(.badRequest, reason: "invalid_mfa_token")
+    }
+    guard userID == payload.userID else {
+      throw Abort(.unauthorized)
     }
     // 有効なTOTP設定がなければ終了
     guard let totp = try await TOTP.query(on: request.db)
@@ -296,6 +300,8 @@ struct UserController: RouteCollection {
 
   @Sendable
   func reauthRecoveryCode(request: Request) async throws -> Response {
+    let user = try request.auth.require(UserDTO.self).toModel()
+    let userID = try user.requireID()
     let data = try request.content.decode(MFAToken.self, as: .json)
 
     let payload: JWTPayload
@@ -306,6 +312,9 @@ struct UserController: RouteCollection {
       }
     } catch {
       throw Abort(.badRequest, reason: "invalid_mfa_token")
+    }
+    guard userID == payload.userID else {
+      throw Abort(.unauthorized)
     }
 
     let tokens = try await request.db.transaction { database in

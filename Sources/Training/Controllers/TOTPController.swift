@@ -122,7 +122,7 @@ struct TOTPController: RouteCollection {
   func confirmTOTP(request: Request) async throws -> Response {
     let userID = try request.auth.require(UserDTO.self).toModel().requireID()
 
-    let result = try await request.db.transaction { database in
+    let result: ListResponse<String>? = try await request.db.transaction { database in
       guard let totp = try await TOTP.query(on: database)
         .join(User.self, on: \TOTP.$user.$id == \User.$id)
         .filter(User.self, \.$id == userID)
@@ -135,7 +135,7 @@ struct TOTPController: RouteCollection {
       // 5分以上経過しているので確認を無効とする
       guard let created = totp.created, created.addingTimeInterval(5 * 60) > Date.now else {
         try await totp.delete(on: database)
-        throw Abort(.badRequest, reason: "expired_mfa_token")
+        return nil
       }
 
       try ConfirmTOTPValidator.validate(content: request)
@@ -160,6 +160,10 @@ struct TOTPController: RouteCollection {
       try await models.create(on: database)
       // ユーザーには生のものを返す
       return ListResponse<String>(items: codes)
+    }
+
+    guard let result else {
+      throw Abort(.badRequest, reason: "expired_mfa_token")
     }
 
     let response = Response(status: .ok)

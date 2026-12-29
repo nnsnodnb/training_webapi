@@ -129,6 +129,30 @@ struct TestTOTPController {
     }
   }
 
+  @Test("認証済み状態でHostヘッダーなしのTOTP設定作成をリクエストする")
+  func createNotHaveHostHeader() async throws {
+    try await withMigrationApp { app in
+      let user = User(username: "nnsnodnb", password: "very_secret_password")
+      try await user.save(on: app.db)
+      let userID = try user.requireID()
+
+      var headers = HTTPHeaders()
+      let accessToken = try await generateAccessToken(app.jwt.keys, authTime: .now, for: userID)
+      headers.bearerAuthorization = .init(token: accessToken)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/me/totp/",
+        headers: headers,
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+        },
+      )
+
+      #expect(try await TOTP.query(on: app.db).all().isEmpty)
+    }
+  }
+
   @Test("認証済み状態でまだTOTP設定をしていないが認証から5分ぴったり経過してリクエストする")
   func createNotHaveTOTPAuthorizedOverFiveMinutes() async throws {
     try await withMigrationApp { app in
@@ -265,6 +289,28 @@ struct TestTOTPController {
     }
   }
 
+  @Test("認証済みでTOTP設定がないユーザーが削除をリクエストする")
+  func deleteNotHaveTOTPAuthorized() async throws {
+    try await withMigrationApp { app in
+      let user = User(username: "nnsnodnb", password: "very_secret_password")
+      try await user.save(on: app.db)
+      let userID = try user.requireID()
+
+      var headers = HTTPHeaders()
+      let accessToken = try await generateAccessToken(app.jwt.keys, authTime: .now, for: userID)
+      headers.bearerAuthorization = .init(token: accessToken)
+
+      try await app.testing().test(
+        .DELETE,
+        "v1/users/me/totp/",
+        headers: headers,
+        afterResponse: { response in
+          #expect(response.status == .notFound)
+        },
+      )
+    }
+  }
+
   @Test("未認証状態でTOTP設定の削除をリクエストする")
   func deleteUnauthorized() async throws {
     try await withMigrationApp { app in
@@ -306,6 +352,7 @@ struct TestTOTPController {
       headers.bearerAuthorization = .init(token: accessToken)
       headers.add(name: "Host", value: "testserver")
 
+      var recoveryCodes: [String]?
       try await app.testing().test(
         .POST,
         "v1/users/me/totp/confirm/",
@@ -318,12 +365,90 @@ struct TestTOTPController {
         },
         afterResponse: { response in
           #expect(response.status == .ok)
+          let actual = try response.content.decode(ListResponse<String>.self)
+          recoveryCodes = actual.items
+          #expect(actual.items.count == 10)
+          #expect(Set(actual.items).count == actual.items.count)
+          #expect(actual.items.allSatisfy { $0.split(separator: "-").map(\.count) == [4, 4, 4] })
         },
       )
 
       let totpID = try totp.requireID()
       let actual = try #require(try await TOTP.find(totpID, on: app.db))
       #expect(actual.state == .enabled)
+
+      let codes = try #require(recoveryCodes)
+      let recoveryCodeModels = try await RecoveryCode.query(on: app.db).all()
+      #expect(recoveryCodeModels.count == codes.count)
+      #expect(Set(recoveryCodeModels.map(\.code)) == Set(codes.map(RecoveryCode.hashed)))
+    }
+  }
+
+  @Test("認証済みでTOTP設定がない状態で確認リクエスト")
+  func confirmNoTOTPAuthorized() async throws {
+    try await withMigrationApp { app in
+      let user = User(username: "nnsnodnb", password: "very_secret_password")
+      try await user.save(on: app.db)
+      let userID = try user.requireID()
+
+      var headers = HTTPHeaders()
+      let accessToken = try await generateAccessToken(app.jwt.keys, authTime: .now, for: userID)
+      headers.bearerAuthorization = .init(token: accessToken)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/me/totp/confirm/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(TOTPDTO.Input(code: "123456"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+        },
+      )
+
+      #expect(try await RecoveryCode.query(on: app.db).all().isEmpty)
+    }
+  }
+
+  @Test("認証済みで待機中のTOTPに不正なコードを送信")
+  func confirmPendingTOTPWithInvalidCode() async throws {
+    try await withMigrationApp { app in
+      let user = User(username: "nnsnodnb", password: "very_secret_password")
+      try await user.save(on: app.db)
+      let userID = try user.requireID()
+      let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+      let totp = TOTP(key: key, state: .pending, userID: userID)
+      try await totp.save(on: app.db)
+
+      var headers = HTTPHeaders()
+      let accessToken = try await generateAccessToken(app.jwt.keys, authTime: .now, for: userID)
+      headers.bearerAuthorization = .init(token: accessToken)
+
+      let authenticator = Authentication::TOTP(key: SymmetricKey(data: key), digest: .sha256, digits: .six, interval: 30)
+      let validCodes = authenticator.generate(time: .now, range: 1)
+      let invalidCode = try #require(
+        (0...999_999)
+          .map { String(format: "%06d", $0) }
+          .first { !validCodes.contains($0) },
+      )
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/me/totp/confirm/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(TOTPDTO.Input(code: invalidCode))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+        },
+      )
+
+      let totpID = try totp.requireID()
+      let actual = try #require(try await TOTP.find(totpID, on: app.db))
+      #expect(actual.state == .pending)
+      #expect(try await RecoveryCode.query(on: app.db).all().isEmpty)
     }
   }
 
@@ -391,6 +516,9 @@ struct TestTOTPController {
           #expect(response.status == .badRequest)
         },
       )
+
+      #expect(try await TOTP.find(totp.requireID(), on: app.db) == nil)
+      #expect(try await RecoveryCode.query(on: app.db).all().isEmpty)
     }
   }
 
