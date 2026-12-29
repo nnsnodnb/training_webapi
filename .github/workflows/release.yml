@@ -125,7 +125,7 @@ jobs:
           strip artifacts/Training
           zip -j artifacts/macOS-portable.zip artifacts/Training
           zip -r artifacts/macOS-portable.zip Public
-      - uses: softprops/action-gh-release@v3.0.6
+      - uses: softprops/action-gh-release@v3.1.1
         with:
           name: v${{ github.ref_name }}
           files: |
