@@ -19,8 +19,8 @@ struct UserController: RouteCollection {
     users.post("sign-in", use: signIn)
     // POST /v1/users/sign-in/totp/
     users.post("sign-in", "totp", use: signInTOTP)
-    // TODO: POST /v1/users/sign-in/recovery-code/
-    // users.post("sign-in", "recovery-code", use: <#T##(Request) async throws -> AsyncResponseEncodable#>)
+    // POST /v1/users/sign-in/recovery-code/
+    users.post("sign-in", "recovery-code", use: signInRecoveryCode)
     // POST /v1/users/refresh/
     users.post("refresh", use: refresh)
 
@@ -32,6 +32,8 @@ struct UserController: RouteCollection {
       usersReauth.post(use: reauth)
       // POST /v1/users/reauth/totp/
       usersReauth.post("totp", use: reauthTOTP)
+      // POST /v1/users/reauth/recovery-code/
+      usersReauth.post("recovery-code", use: reauthRecoveryCode)
     }
 
     usersProtected.group("me") { userMe in
@@ -136,6 +138,58 @@ struct UserController: RouteCollection {
   }
 
   @Sendable
+  func signInRecoveryCode(request: Request) async throws -> Response {
+    try AuthRecoveryCodeValidator.validate(content: request)
+    let data = try request.content.decode(MFAToken.self, as: .json)
+
+    let payload: JWTPayload
+    do {
+      payload = try await request.jwt.verify(data.mfaToken, as: JWTPayload.self)
+      guard payload.tokenType.isSignInMFAToken else {
+        throw Abort(.badRequest, reason: "invalid_mfa_token")
+      }
+    } catch {
+      throw Abort(.badRequest, reason: "invalid_mfa_token")
+    }
+
+    let tokens = try await request.db.transaction { database in
+      // 有効なTOTP設定がなければ終了
+      guard let totp = try await TOTP.query(on: database)
+        .join(User.self, on: \TOTP.$user.$id == \User.$id)
+        .filter(User.self, \.$id == payload.userID)
+        .filter(TOTP.self, \.$state == .enabled)
+        .with(\.$user)
+        .first()
+      else {
+        throw Abort(.conflict, reason: "totp_not_registered")
+      }
+      let hashedRecoveryCode = RecoveryCode.hashed(data.code)
+      // 使用済みでないリカバリーコードをハッシュから探す
+      // swiftlint:disable:next first_where
+      guard let recoveryCode = try await RecoveryCode.query(on: database)
+        .join(User.self, on: \RecoveryCode.$user.$id == \User.$id)
+        .filter(RecoveryCode.self, \.$code == hashedRecoveryCode)
+        .filter(User.self, \.$id == payload.userID)
+        .filter(RecoveryCode.self, \.$deleted == nil)
+        .first()
+      else {
+        throw Abort(.badRequest, reason: "invalid_code")
+      }
+      // クエリで一致が見つかったので使用済み（論理削除）
+      try await recoveryCode.delete(on: database)
+
+      request.auth.login(totp.user.toDTO())
+
+      let tokens = try await generateTokens(request: request, authTime: .now, userID: payload.userID)
+      return tokens
+    }
+
+    let response = Response(status: .ok)
+    try response.content.encode(tokens, as: .json)
+    return response
+  }
+
+  @Sendable
   func refresh(request: Request) async throws -> Response {
     try RefreshValidator.validate(content: request)
     let data = try request.content.decode(RefreshToken.self, as: .json)
@@ -234,7 +288,58 @@ struct UserController: RouteCollection {
     }
     request.auth.login(totp.user.toDTO())
 
-    let tokens = try await generateTokens(request: request, authTime: payload.authTime.value, userID: payload.userID)
+    let tokens = try await generateTokens(request: request, authTime: .now, userID: payload.userID)
+    let response = Response(status: .ok)
+    try response.content.encode(tokens, as: .json)
+    return response
+  }
+
+  @Sendable
+  func reauthRecoveryCode(request: Request) async throws -> Response {
+    let data = try request.content.decode(MFAToken.self, as: .json)
+
+    let payload: JWTPayload
+    do {
+      payload = try await request.jwt.verify(data.mfaToken, as: JWTPayload.self)
+      guard payload.tokenType.isReauthMFAToken else {
+        throw Abort(.badRequest, reason: "invalid_mfa_token")
+      }
+    } catch {
+      throw Abort(.badRequest, reason: "invalid_mfa_token")
+    }
+
+    let tokens = try await request.db.transaction { database in
+      // 有効なTOTP設定がなければ終了
+      guard let totp = try await TOTP.query(on: database)
+        .join(User.self, on: \TOTP.$user.$id == \User.$id)
+        .filter(User.self, \.$id == payload.userID)
+        .filter(TOTP.self, \.$state == .enabled)
+        .first()
+      else {
+        throw Abort(.conflict, reason: "totp_not_registered")
+      }
+      let hashedRecoveryCode = RecoveryCode.hashed(data.code)
+      // 使用済みでないリカバリーコードをハッシュから探す
+      // swiftlint:disable:next first_where
+      guard let recoveryCode = try await RecoveryCode.query(on: database)
+        .join(User.self, on: \RecoveryCode.$user.$id == \User.$id)
+        .filter(RecoveryCode.self, \.$code == hashedRecoveryCode)
+        .filter(User.self, \.$id == payload.userID)
+        .filter(RecoveryCode.self, \.$deleted == nil)
+        .with(\.$user)
+        .first()
+      else {
+        throw Abort(.badRequest, reason: "invalid_code")
+      }
+      // クエリで一致が見つかったので使用済み（論理削除）
+      try await recoveryCode.delete(on: database)
+
+      request.auth.login(recoveryCode.user.toDTO())
+
+      let tokens = try await generateTokens(request: request, authTime: .now, userID: payload.userID)
+      return tokens
+    }
+
     let response = Response(status: .ok)
     try response.content.encode(tokens, as: .json)
     return response

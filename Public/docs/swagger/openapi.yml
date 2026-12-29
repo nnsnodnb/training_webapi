@@ -119,6 +119,62 @@ paths:
                 required:
                   - reason
                   - error
+  /v1/users/sign-in/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: リカバリーコードでサインインの確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/sign-in/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとに TOTP 設定はあるが、 TOTP をなくしたなどで復旧が必要がリカバリーコードを使用してサインインをするためのエンドポイントです。  
+        サインインで取得した `mfa_token` も同時に送る必要があります。
+      operationId: signInRecoveryCode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: サインイン成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: サインイン失敗
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
   /v1/users/refresh/:
     post:
       tags:
@@ -201,13 +257,71 @@ paths:
               $ref: '#/components/schemas/AuthTOTP'
       responses:
         '200':
-          description: サインイン成功
+          description: 再認証成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthTokens'
         '400':
-          description: サインイン失敗
+          description: 再認証失敗
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/reauth/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: リカバリーコードでサインインの確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/reauth/` で再認証を行ったとき、 `Unauthorized` エラーが発生したあとに TOTP 設定はあるが、 TOTP をなくしたなどで復旧が必要がリカバリーコードを使用して再認証をするためのエンドポイントです。  
+        サインインで取得した `mfa_token` も同時に送る必要があります。
+      operationId: reauthRecoveryCode
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: 再認証成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: 再認証失敗
           content:
             application/json:
               schema:
@@ -372,7 +486,8 @@ paths:
         - totp
       summary: TOTPの確認
       description: |
-        `POST /v1/users/me/totp/` で作成したあとにこのエンドポイントに認証コードを送信してください。
+        `POST /v1/users/me/totp/` で作成したあとにこのエンドポイントに認証コードを送信してください。  
+        レスポンスのリカバリーコードはハッシュ化して保存しているため後で復旧することはできません。
       operationId: confirmUsersTOTP
       security:
         - bearerAuth: []

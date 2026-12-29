@@ -16,12 +16,12 @@ struct AddRecoveryCodeTableMigrations: AsyncMigration {
       .field("code", .string, .required)
       .field("user_id", .uuid, .required, .references(User.schema, "id", onDelete: .cascade))
       .field("created", .double, .required)
-      .field("deleted", .double, .required)
-      .unique(on: "code")
+      .field("deleted", .double)
+      .unique(on: "code", "user_id")
       .create()
   }
 
   func revert(on database: any Database) async throws {
-    try await RecoveryCode.query(on: database).delete()
+    try await database.schema(RecoveryCode.schema).delete()
   }
 }
