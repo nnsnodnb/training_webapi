@@ -12,7 +12,7 @@ let package = Package(
       revision: "53543623fefe68461b7eeea03d7f96677c2fd76d", // v1.0.4
     ),
     // 👤 Lightweight authentication framework for Swift
-    .package(url: "https://github.com/vapor/authentication.git", from: "3.0.0-beta"),
+    .package(url: "https://github.com/vapor/authentication.git", from: "3.0.0-beta.5"),
     // 🔑 JSON Web Token signing and verification with support for JWS and JWK.
     .package(url: "https://github.com/vapor/jwt.git", from: "5.2.0"),
     // 🗄 An ORM for SQL and NoSQL databases.
