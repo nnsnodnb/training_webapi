@@ -11,4 +11,6 @@ import Vapor
 func migrations(_ app: Application) {
   app.migrations.add(InitialMigrations())
   app.migrations.add(AddUserFieldInCommentMigrations())
+  app.migrations.add(AddTOTPTableMigrations())
+  app.migrations.add(AddRecoveryCodeTableMigrations())
 }

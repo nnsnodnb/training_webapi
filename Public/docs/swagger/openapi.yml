@@ -14,6 +14,9 @@ tags:
   - name: user
     summary: ユーザーアカウント操作
     description: ユーザー管理と認証に関する操作
+  - name: totp
+    summary: ユーザーの TOTP 設定
+    description: ユーザーの TOTP 管理に関する操作
   - name: task
     summary: タスク操作
     description: タスク管理に関する操作
@@ -32,8 +35,10 @@ paths:
         - user
       summary: サインイン
       description: |
-        ユーザー名とパスワードの一致でリフレッシュトークンとアクセストークンを取得します。
-        サインインと新規登録はこのエンドポイントで行います。
+        ユーザー名とパスワードの一致でリフレッシュトークンとアクセストークンを取得します。  
+        サインインと新規登録はこのエンドポイントで行います。  
+        ログイン使用としたとき有効な TOTP があるときは `Unauthorized` エラーを発生させます。  
+        TOTP コードと `Unauthorized` エラーでレスポンスボディにある `mfa_token` と一緒に `POST /v1/users/sign-in/totp/` に送信してください。
       operationId: signIn
       requestBody:
         content:
@@ -52,14 +57,131 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: TOTPが必要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MFARequiredError'
+  /v1/users/sign-in/totp/:
+    post:
+      tags:
+        - user
+      summary: TOTPによるサインインの確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/sign-in/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとにこちらで再度 TOTP コードを送信します。
+      operationId: signInTOTP
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: サインイン成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: サインイン失敗
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/sign-in/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: リカバリーコードでサインインの確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/sign-in/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとに TOTP 設定はあるが、 TOTP をなくしたなどで復旧が必要がリカバリーコードを使用してサインインをするためのエンドポイントです。  
+        サインインで取得した `mfa_token` も同時に送る必要があります。
+      operationId: signInRecoveryCode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: サインイン成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: サインイン失敗
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
   /v1/users/refresh/:
     post:
       tags:
         - user
       summary: アクセストークンの更新
       description: |
-        リフレッシュトークンをペイロードに入れて送信することでアクセストークンを更新することができます。
+        リフレッシュトークンをペイロードに入れて送信することでアクセストークンを更新することができます。  
         リフレッシュトークンも毎回更新されます。
       operationId: refreshAuthTokens
       requestBody:
@@ -75,6 +197,164 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthTokens'
+  /v1/users/reauth/:
+    post:
+      tags:
+        - user
+      summary: ユーザーの再認証
+      description: |
+        認証中のユーザーで再認証をする際に使用します。
+        有効なTOTPがあるとき
+      operationId: reauthUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        description: 再認証
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  example: 12345678
+                  minimum: 8
+              required:
+                - password
+      responses:
+        '200':
+          description: 再認証成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: 再認証失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/users/reauth/totp/:
+    post:
+      tags:
+        - user
+      summary: TOTPによるユーザーの再認証の確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/reauth/` でユーザーの再認証を行ったとき、 `Unauthorized` エラーが発生したあとにこちらで再度 TOTP コードを送信します。
+      operationId: reauthUserTOTP
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: 再認証成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: 再認証失敗
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/reauth/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: リカバリーコードでサインインの確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/reauth/` で再認証を行ったとき、 `Unauthorized` エラーが発生したあとに TOTP 設定はあるが、 TOTP をなくしたなどで復旧が必要がリカバリーコードを使用して再認証をするためのエンドポイントです。  
+        サインインで取得した `mfa_token` も同時に送る必要があります。
+      operationId: reauthRecoveryCode
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: 再認証成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: 再認証失敗
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
   /v1/users/me/:
     delete:
       tags:
@@ -87,6 +367,148 @@ paths:
       responses:
         '204':
           description: ユーザー削除完了
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/users/me/totp/:
+    get:
+      tags:
+        - totp
+      summary: TOTP設定の取得
+      description: 認証中のユーザーのTOTP設定を取得します。
+      operationId: getUsersTOTP
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: TOTP設定の取得成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TOTP'
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: TOTP設定が見つからない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+        - totp
+      summary: TOTP設定の追加
+      description: |
+        認証中のユーザーにTOTP設定を追加します。  
+        認証から5分以上経過していたら **403 Forbidden** エラーを発生します。  
+        `POST /v1/users/me/reauth/` に送信し、認証を更新してください。  
+        レスポンスを受けたら5分以内に `POST /v1/users/me/totp/confirm/` にコードを送信してください。
+      operationId: createUsersTOTP
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: TOTPコードの作成完了
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TOTP'
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 再認証が必要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReauthRequiredError'
+        '409':
+          description: すでにTOTPが登録されている
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    example: totp_already_registered
+                  error:
+                    type: boolean
+                    example: true
+                required:
+                  - reason
+                  - error
+    delete:
+      tags:
+        - totp
+      summary: TOTPの削除
+      description: |
+        認証中のユーザーのTOTP設定を削除します。  
+        認証から5分以上経過していたら **403 Forbidden** エラーを発生します。  
+        `POST /v1/users/me/reauth/` に送信し、認証を更新してください。  
+      operationId: deleteUsersTOTP
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: TOTP削除成功
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 再認証が必要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReauthRequiredError'
+        '404':
+          description: TOTP設定が見つからない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/users/me/totp/confirm/:
+    post:
+      tags:
+        - totp
+      summary: TOTPの確認
+      description: |
+        `POST /v1/users/me/totp/` で作成したあとにこのエンドポイントに認証コードを送信してください。  
+        レスポンスのリカバリーコードはハッシュ化して保存しているため後で復旧することはできません。
+      operationId: confirmUsersTOTP
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmTOTPCode'
+      responses:
+        '200':
+          description: 'TOTP確認成功'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmedTOTPResponse'
+        '400':
+          description: 'クライアントエラー'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: 未認証
           content:
@@ -576,9 +998,20 @@ components:
         password:
           type: string
           example: 12345678
+          minimum: 8
       required:
         - username
         - password
+    AuthTOTP:
+      type: object
+      properties:
+        mfa_token:
+          type: string
+        code:
+          type: string
+      required:
+        - mfa_token
+        - code
     RefreshAuthTokens:
       type: object
       properties:
@@ -599,6 +1032,61 @@ components:
       required:
         - refresh
         - access
+    TOTP:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        uri:
+          type: string
+          format: uri
+          description: 作成時レスポンスのみに追加されます。
+          example: 'otpauth://totp/training-api:theUser@127.0.0.1:8080?secret=XXXXXXXXXX&issuer=training-api&algorithm=SHA256&digits=6&period=30'
+        state:
+          $ref: '#/components/schemas/TOTPState'
+        user:
+          $ref: '#/components/schemas/User'
+        created:
+          type: number
+          format: double
+          example: 1787054647
+        updated:
+          type: number
+          format: double
+          example: 1787054647
+      required:
+        - id
+        - state
+        - user
+        - created
+        - updated
+    TOTPState:
+      type: string
+      enum:
+        - pending
+        - enabled
+    ConfirmTOTPCode:
+      type: object
+      properties:
+        code:
+          type: string
+          example: "012345"
+      required:
+        - code
+    ConfirmedTOTPResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          array:
+          items:
+            type: string
+            example: XXXX-XXXX-XXXX
+          minItems: 10
+          maxItems: 10
+      required:
+        - items
     TaskPagingResponse:
       type: object
       properties:
@@ -748,6 +1236,33 @@ components:
       properties:
         reason:
           type: string
+        error:
+          type: boolean
+          example: true
+      required:
+        - reason
+        - error
+    MFARequiredError:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: mfa_required
+        error:
+          type: boolean
+          example: true
+        mfa_token:
+          type: string
+      required:
+        - reason
+        - error
+        - mfa_token
+    ReauthRequiredError:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: reauth_required
         error:
           type: boolean
           example: true

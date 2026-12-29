@@ -18,6 +18,9 @@ struct JWTBearerAuthenticator: AsyncBearerAuthenticator {
     } catch {
       throw Abort(.unauthorized)
     }
+    guard payload.tokenType.isAccessToken else {
+      throw Abort(.unauthorized)
+    }
     guard let user = try await User.find(payload.userID, on: request.db) else {
       throw Abort(.unauthorized)
     }

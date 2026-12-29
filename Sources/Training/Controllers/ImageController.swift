@@ -16,7 +16,7 @@ struct ImageController: RouteCollection {
       .grouped(JWTBearerAuthenticator())
       .grouped(UserDTO.guardMiddleware())
       .grouped("v1", "images")
-
+    // POST /v1/images/
     images.on(.POST, "", body: .collect(maxSize: "15mb"), use: upload)
   }
 

@@ -32,7 +32,8 @@ struct TestCommentController {
   }
 
   private func generateAccessToken(_ keys: JWTKeyCollection, for userID: User.IDValue) async throws -> String {
-    try await keys.sign(JWTPayload.generateAccessToken(issuedAt: .now, userID: userID))
+    let date = Date.now
+    return try await keys.sign(JWTPayload.generateAccessToken(issuedAt: date, authTime: date, userID: userID))
   }
 
   @Test("Request to index with authorize")

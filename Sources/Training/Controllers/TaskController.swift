@@ -15,14 +15,17 @@ struct TaskController: RouteCollection {
       .grouped(JWTBearerAuthenticator())
       .grouped(UserDTO.guardMiddleware())
       .grouped("v1", "tasks")
-
+    // GET /v1/tasks/
     tasks.get(use: index)
+    // POST /v1/tasks/
     tasks.post(use: create)
 
     tasks.group(":taskID") { task in
+      // PUT /v1/tasks/:taskID
       task.put(use: update)
+      // DELETE /v1/tasks/:taskID
       task.delete(use: delete)
-
+      // PATCH /v1/tasks/:taskID/status/
       task.patch("status", use: patchStatus)
     }
   }

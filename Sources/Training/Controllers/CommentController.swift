@@ -22,14 +22,17 @@ struct CommentController: RouteCollection {
       .grouped("v1", "tasks")
       .group(":taskID") { task in
         let comments = task.grouped("comments")
-
+        // GET /v1/tasks/:taskID/comments/
         comments.get(use: index)
+        // POST /v1/tasks/:taskID/comments/
         comments.post(use: create)
-
+        // WS /v1/tasks/:taskID/comments/ws/
         comments.webSocket("ws", onUpgrade: commentsWebSocket)
 
         comments.group(":commentID") { comment in
+          // PUT /v1/tasks/:taskID/comments/:commentID
           comment.put(use: update)
+          // DELETE /v1/tasks/:taskID/comments/:commentID
           comment.delete(use: delete)
         }
       }
