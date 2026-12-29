@@ -310,17 +310,17 @@ struct UserController: RouteCollection {
 
     let tokens = try await request.db.transaction { database in
       // 有効なTOTP設定がなければ終了
-      guard let totp = try await TOTP.query(on: database)
+      // swiftlint:disable:next contains_over_first_not_nil
+      guard try await TOTP.query(on: database) // swiftlint:disable:this first_where
         .join(User.self, on: \TOTP.$user.$id == \User.$id)
         .filter(User.self, \.$id == payload.userID)
         .filter(TOTP.self, \.$state == .enabled)
-        .first()
+        .first() != nil
       else {
         throw Abort(.conflict, reason: "totp_not_registered")
       }
       let hashedRecoveryCode = RecoveryCode.hashed(data.code)
       // 使用済みでないリカバリーコードをハッシュから探す
-      // swiftlint:disable:next first_where
       guard let recoveryCode = try await RecoveryCode.query(on: database)
         .join(User.self, on: \RecoveryCode.$user.$id == \User.$id)
         .filter(RecoveryCode.self, \.$code == hashedRecoveryCode)
