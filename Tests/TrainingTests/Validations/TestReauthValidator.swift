@@ -13,7 +13,7 @@ struct TestReauthValidator {
   @Test("パスワードが有効")
   func validate() async throws {
     try await makeRequest { request in
-      let body = UserDTO(password: "very_secret_password")
+      let body = UserDTO.PasswordInput(password: "very_secret_password")
       try request.content.encode(body)
 
       #expect(throws: Never.self) {
@@ -28,7 +28,7 @@ struct TestReauthValidator {
   )
   func validatePasswordIsInvalid(password: String) async throws {
     try await makeRequest { request in
-      let body = UserDTO(password: password)
+      let body = UserDTO.PasswordInput(password: password)
       try request.content.encode(body)
 
       #expect(throws: ValidationsError.self) {

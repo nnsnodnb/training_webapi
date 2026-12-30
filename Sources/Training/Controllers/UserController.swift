@@ -46,7 +46,7 @@ struct UserController: RouteCollection {
   func signIn(request: Request) async throws -> Response {
     try SignInValidator.validate(content: request)
     let data = try request.content.decode(UserDTO.self)
-    guard let username = data.username, let password = data.password else {
+    guard let password = data.password else {
       throw Abort(.badGateway)
     }
 
@@ -54,7 +54,7 @@ struct UserController: RouteCollection {
     // swiftlint:disable:next first_where
     if let user = try await User.query(on: request.db)
       .join(TOTP.self, on: \TOTP.$user.$id == \User.$id, method: .left)
-      .filter(\.$username == username)
+      .filter(\.$username == data.username)
       .first() {
       do {
         guard try Argon2Swift.verifyHashString(password: password, hash: user.password) else {
@@ -87,7 +87,7 @@ struct UserController: RouteCollection {
     } else {
       let result = try Argon2Swift.hashPasswordString(password: password, salt: .newSalt(length: 32))
       let passwordHash = result.encodedString()
-      let user = User(username: username, password: passwordHash)
+      let user = User(username: data.username, password: passwordHash)
       try await user.save(on: request.db)
       authenticateUser = user.toDTO()
     }
@@ -221,12 +221,9 @@ struct UserController: RouteCollection {
     let userID = try user.requireID()
 
     try ReauthValidator.validate(content: request)
-    let dto = try request.content.decode(UserDTO.self, as: .json)
-    guard let password = dto.password else {
-      throw Abort(.internalServerError)
-    }
+    let dto = try request.content.decode(UserDTO.PasswordInput.self, as: .json)
     // パスワードの検証
-    guard try Argon2Swift.verifyHashString(password: password, hash: user.password) else {
+    guard try Argon2Swift.verifyHashString(password: dto.password, hash: user.password) else {
       let body = ErrorResponse(error: "パスワードが間違っています。")
       let response = Response(status: .badRequest)
       try response.content.encode(body, as: .json)

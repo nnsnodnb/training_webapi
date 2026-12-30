@@ -19,7 +19,7 @@ struct UserDTO: Content, Authenticatable {
 
   // MARK: - Properties
   var id: UUID?
-  var username: String?
+  var username: String
   var password: String?
   var dateJoined: Date?
 
@@ -27,9 +27,7 @@ struct UserDTO: Content, Authenticatable {
     let model = User()
 
     model.id = id
-    if let username {
-      model.username = username
-    }
+    model.username = username
     if let password {
       model.password = password
     }

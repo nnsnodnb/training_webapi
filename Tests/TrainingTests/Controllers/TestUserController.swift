@@ -474,7 +474,7 @@ struct TestUserController {
         "v1/users/reauth/",
         headers: headers,
         beforeRequest: { request in
-          try request.content.encode(UserDTO(username: nil, password: "very_secret_password"))
+          try request.content.encode(UserDTO.PasswordInput(password: "very_secret_password"))
         },
         afterResponse: { response in
           #expect(response.status == .ok)
@@ -500,7 +500,7 @@ struct TestUserController {
         "v1/users/reauth/",
         headers: headers,
         beforeRequest: { request in
-          try request.content.encode(UserDTO(username: nil, password: "wrong_password"))
+          try request.content.encode(UserDTO.PasswordInput(password: "wrong_password"))
         },
         afterResponse: { response in
           #expect(response.status == .badRequest)
@@ -525,7 +525,7 @@ struct TestUserController {
         "v1/users/reauth/",
         headers: headers,
         beforeRequest: { request in
-          try request.content.encode(UserDTO(username: nil, password: "very_secret_password"))
+          try request.content.encode(UserDTO.PasswordInput(password: "very_secret_password"))
         },
         afterResponse: { response in
           #expect(response.status == .unauthorized)
