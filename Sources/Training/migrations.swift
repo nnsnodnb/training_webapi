@@ -13,4 +13,5 @@ func migrations(_ app: Application) {
   app.migrations.add(AddUserFieldInCommentMigrations())
   app.migrations.add(AddTOTPTableMigrations())
   app.migrations.add(AddRecoveryCodeTableMigrations())
+  app.migrations.add(SessionRecord.migration)
 }
