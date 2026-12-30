@@ -6,6 +6,17 @@ import Vapor
 
 /// configures your application
 func configure(_ app: Application, inMemory: Bool = false) async throws {
+  app.sessions.configuration.cookieFactory = { sessionID in
+    HTTPCookies.Value(
+      string: sessionID.string,
+      maxAge: 60 * 60 * 24 * 7, // 1 week
+      isSecure: false, // ローカルホストのため
+      isHTTPOnly: true,
+      sameSite: .lax,
+    )
+  }
+  app.sessions.use(.fluent(.sqlite))
+  app.middleware.use(app.sessions.middleware)
   // Middleware
   let corsConfiguration = CORSMiddleware.Configuration(
     allowedOrigin: .originBased,

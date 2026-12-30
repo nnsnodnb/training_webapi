@@ -38,6 +38,21 @@ struct UserDTO: Content, Authenticatable {
   }
 }
 
+// MARK: - SessionAuthenticatable
+extension UserDTO: SessionAuthenticatable {
+  var sessionID: String {
+    username
+  }
+}
+
+// MARK: - PasswordInput
+extension UserDTO {
+  struct PasswordInput: Content {
+    // MARK: - Properties
+    let password: String
+  }
+}
+
 // MARK: - Output
 extension UserDTO {
   struct Output: Content {
