@@ -1,5 +1,5 @@
 {
-  "originHash" : "332eafef73a76dc996c1aef940dd8a856c64bee59282b1ffa647c4875066a143",
+  "originHash" : "0810c7a72b0dc799fff7b90c7571054ff9286cf2307e7e38b975263eaa9957e5",
   "pins" : [
     {
       "identity" : "argon2swift",
@@ -50,8 +50,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vapor/console-kit.git",
       "state" : {
-        "revision" : "04ebb8ff6424fc01f2c3b665a7e84a83226bfb76",
-        "version" : "4.16.2"
+        "revision" : "15121e1ec44a0a2064e43545d1390f02cc19b07d",
+        "version" : "4.16.1"
       }
     },
     {
@@ -194,8 +194,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-certificates.git",
       "state" : {
-        "revision" : "ac5e08be49ab662815859ef1029b757fa857ae2c",
-        "version" : "1.21.2"
+        "revision" : "84f03fafeca28c19f5fc4b528df3d22ce8896bd7",
+        "version" : "1.21.1"
       }
     },
     {
@@ -311,8 +311,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-nio-ssl.git",
       "state" : {
-        "revision" : "03827c1a9fdb2b6b00a4e93ede8861520263af8c",
-        "version" : "2.37.4"
+        "revision" : "9a4d939cb1e6870fcf16a0d447e243b0aaf9aa60",
+        "version" : "2.39.1"
       }
     },
     {
@@ -347,8 +347,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swift-server/swift-service-lifecycle.git",
       "state" : {
-        "revision" : "a18ee16b8039866fd919bdb4e8e906882d4ecc75",
-        "version" : "2.13.0"
+        "revision" : "7f9326b0326ff86e3646295ea6e891f68c471c5e",
+        "version" : "2.12.0"
       }
     },
     {
