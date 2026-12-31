@@ -20,7 +20,7 @@ struct UserDTO: Content, Authenticatable {
   // MARK: - Properties
   var id: UUID?
   var username: String
-  var password: String?
+  var password: String
   var dateJoined: Date?
 
   func toModel() -> User {
@@ -28,9 +28,7 @@ struct UserDTO: Content, Authenticatable {
 
     model.id = id
     model.username = username
-    if let password {
-      model.password = password
-    }
+    model.password = password
     if let dateJoined {
       model.dateJoined = dateJoined
     }

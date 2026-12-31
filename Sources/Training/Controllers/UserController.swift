@@ -46,9 +46,6 @@ struct UserController: RouteCollection {
   func signIn(request: Request) async throws -> Response {
     try SignInValidator.validate(content: request)
     let data = try request.content.decode(UserDTO.self)
-    guard let password = data.password else {
-      throw Abort(.badGateway)
-    }
 
     let authenticateUser: UserDTO
     // swiftlint:disable:next first_where
@@ -57,7 +54,7 @@ struct UserController: RouteCollection {
       .filter(\.$username == data.username)
       .first() {
       do {
-        guard try Argon2Swift.verifyHashString(password: password, hash: user.password) else {
+        guard try Argon2Swift.verifyHashString(password: data.password, hash: user.password) else {
           let body = ErrorResponse(error: "ユーザー名またはパスワードが間違っています。")
           let response = Response(status: .badRequest)
           try response.content.encode(body, as: .json)
@@ -85,7 +82,7 @@ struct UserController: RouteCollection {
       }
       authenticateUser = user.toDTO()
     } else {
-      let result = try Argon2Swift.hashPasswordString(password: password, salt: .newSalt(length: 32))
+      let result = try Argon2Swift.hashPasswordString(password: data.password, salt: .newSalt(length: 32))
       let passwordHash = result.encodedString()
       let user = User(username: data.username, password: passwordHash)
       try await user.save(on: request.db)

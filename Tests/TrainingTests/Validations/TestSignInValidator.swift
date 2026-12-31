@@ -35,10 +35,10 @@ struct TestSignInValidator {
     }
   }
 
-  @Test("password is nil to failure")
+  @Test("password is empty to failure")
   func validatePasswordIsNil() async throws {
     try await makeRequest { request in
-      let body = UserDTO(username: "nnsnodnb")
+      let body = UserDTO(username: "nnsnodnb", password: "")
       try request.content.encode(body)
 
       #expect(throws: ValidationsError.self) {
