@@ -10,7 +10,7 @@ func configure(_ app: Application, inMemory: Bool = false) async throws {
     HTTPCookies.Value(
       string: sessionID.string,
       maxAge: 60 * 60 * 24 * 7, // 1 week
-      isSecure: app.environment == .production,
+      isSecure: false,
       isHTTPOnly: true,
       sameSite: .lax,
     )

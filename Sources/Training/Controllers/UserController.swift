@@ -582,7 +582,7 @@ private extension UserController {
     response.cookies["csrf-token"] = .init(
       string: csrfToken,
       maxAge: 60 * 60 * 24 * 7,
-      isSecure: request.application.environment == .production,
+      isSecure: false,
       isHTTPOnly: false,
       sameSite: .lax,
     )
