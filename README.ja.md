@@ -198,9 +198,11 @@ training-webapi  training_webapi:latest                               linux  arm
 
 ### 認可
 
-JWT を使用した認可を行います。
+JWT またはセッションを使用した認証を行います。
 
-`POST /v1/users/sign-in/` に対してユーザ名とパスワードを投げるとリフレッシュトークン(`refresh`) とアクセストークン(`access`) が取得できます。
+#### JWT
+
+`POST /v1/users/sign-in/` にユーザー名とパスワードを送信すると、リフレッシュトークン (`refresh`) とアクセストークン (`access`) が取得できます。有効な TOTP 設定がある場合は、後述の追加認証が必要です。
 
 <details>
 <summary>Example</summary>
@@ -213,12 +215,66 @@ curl -X POST http://127.0.0.1:8080/v1/users/sign-in/ \
 ```
 </details>
 
-#### 有効期限
+##### 有効期限
 
 - `refresh` : 1週間
 - `access` : 1時間
 
 アクセストークンの有効期限が切れた場合は `/v1/users/refresh/` に `refresh` をキーにリフレッシュトークンを送信してください。
+
+#### セッション
+
+`POST /v1/users/sessions/` にユーザー名とパスワードを送信すると、セッションによるサインインができます。ユーザーが存在しない場合は新規登録されます。
+
+サインインに成功すると、セッション ID を含む `vapor-session` Cookie と `csrf-token` Cookie が設定されます。Cookie の有効期間は1週間です。`vapor-session` は HttpOnly、両方の Cookie は SameSite=Lax です。
+
+```shell
+curl -X POST http://127.0.0.1:8080/v1/users/sessions/ \
+     -H "Content-Type: application/json" \
+     -H "Accept: application/json" \
+     -c cookies.txt \
+     -d '{"username": "sample-username", "password": "super-secret-password"}'
+```
+
+以降のリクエストには `vapor-session` Cookie を送信してください。セッションで認証する保護された API の `POST`、`PUT`、`PATCH`、`DELETE` などのリクエストでは、`csrf-token` Cookie の値を `X-CSRF-Token` ヘッダーにも設定する必要があります。
+
+```shell
+curl -X DELETE http://127.0.0.1:8080/v1/users/sessions/ \
+     -b cookies.txt \
+     -H "X-CSRF-Token: <csrf-token Cookie の値>"
+```
+
+この例はセッションを破棄してサインアウトします。`cookies.txt` には認証情報が含まれるため、安全に保管し、リポジトリには追加しないでください。
+
+現在の CORS 設定では、異なるオリジンのブラウザから Cookie を使った認証は利用できません。
+
+#### TOTP と再認証
+
+JWT とセッションのどちらでも TOTP による多要素認証を利用できます。
+
+##### TOTP の設定
+
+認証後、`POST /v1/users/me/totp/` で設定を作成し、レスポンスの `uri` を認証アプリに登録します。  
+作成から5分以内に `POST /v1/users/me/totp/confirm/` へ `{"code": "123456"}` の形式で認証アプリのコードを送信すると、TOTP が有効になります。
+
+確認成功時にリカバリーコードが返されます。コードは安全に保管してください。各コードは一度だけ使用できます。
+
+TOTP の作成・削除は、認証時刻から5分以上経過している場合、再認証が必要です。パスワードを `{"password": "パスワード"}` の形式で、JWT の場合は `POST /v1/users/reauth/`、セッションの場合は `POST /v1/users/sessions/reauth/` に送信してください。
+
+##### TOTP を使用したサインインと再認証
+
+有効な TOTP 設定がある場合、パスワードによるサインインまたは再認証では `401` と `reason: "mfa_required"`、`mfa_token` が返されます。`mfa_token` と認証アプリのコード、またはリカバリーコードを `{"mfa_token": "...", "code": "..."}` の形式で、対応するエンドポイントに送信してください。
+
+| 操作 | 認証方式 | TOTP コード | リカバリーコード |
+| --- | --- | --- | --- |
+| サインイン | JWT | `POST /v1/users/sign-in/totp/` | `POST /v1/users/sign-in/recovery-code/` |
+| サインイン | セッション | `POST /v1/users/sessions/totp/` | `POST /v1/users/sessions/recovery-code/` |
+| 再認証 | JWT | `POST /v1/users/reauth/totp/` | `POST /v1/users/reauth/recovery-code/` |
+| 再認証 | セッション | `POST /v1/users/sessions/reauth/totp/` | `POST /v1/users/sessions/reauth/recovery-code/` |
+
+`mfa_token` の有効期間は5分間で、サインイン用と再認証用を相互に使用することはできません。再認証のリクエストには、JWT のアクセストークンまたはセッション Cookie を引き続き送信してください。セッションでは CSRF トークンも必要です。
+
+JWT の場合、追加認証に成功するとアクセストークンとリフレッシュトークンが返されます。セッションの場合は Cookie が設定されます。再認証成功時にも Cookie が更新されるため、新しい `csrf-token` を使用してください。
 
 ### 画像リソースの配信
 

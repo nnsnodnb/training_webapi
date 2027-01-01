@@ -200,8 +200,11 @@ For detailed documentation, start the server as described in the sections above 
 
 ### Authorization
 
-Authorization is implemented using JWT.  
-Send a username and password to `POST /v1/users/sign-in/` to obtain a refresh token (`refresh`) and an access token (`access`).
+Authentication is available using JWT or a session.
+
+#### JWT
+
+Send a username and password to `POST /v1/users/sign-in/` to obtain a refresh token (`refresh`) and an access token (`access`). If TOTP is enabled, additional authentication is required as described below.
 
 <details>
 
@@ -216,12 +219,66 @@ curl -X POST http://127.0.0.1:8080/v1/users/sign-in/ \
 
 </details>
 
-### Expiration
+##### Expiration
 
 - `refresh`: 1 week
 - `access`: 1 hour
 
 When the access token expires, send the refresh token to `/v1/users/refresh/` using refresh as the key.
+
+#### Sessions
+
+Send a username and password to `POST /v1/users/sessions/` to sign in using a session. If the user does not exist, a new account is created.
+
+After a successful sign-in, the `vapor-session` cookie containing the session ID and the `csrf-token` cookie are set. The cookies are valid for one week. `vapor-session` is HttpOnly, and both cookies use SameSite=Lax.
+
+```shell
+curl -X POST http://127.0.0.1:8080/v1/users/sessions/ \
+     -H "Content-Type: application/json" \
+     -H "Accept: application/json" \
+     -c cookies.txt \
+     -d '{"username": "sample-username", "password": "super-secret-password"}'
+```
+
+Send the `vapor-session` cookie with subsequent requests. For `POST`, `PUT`, `PATCH`, `DELETE`, and other requests to protected APIs authenticated by a session, also set the `X-CSRF-Token` header to the value of the `csrf-token` cookie.
+
+```shell
+curl -X DELETE http://127.0.0.1:8080/v1/users/sessions/ \
+     -b cookies.txt \
+     -H "X-CSRF-Token: <csrf-token cookie value>"
+```
+
+This example destroys the session and signs out. Because `cookies.txt` contains authentication credentials, store it securely and do not add it to the repository.
+
+The current CORS configuration does not support cookie authentication from a browser on a different origin.
+
+#### TOTP and Reauthentication
+
+TOTP-based multi-factor authentication is available with both JWT and session authentication.
+
+##### Setting Up TOTP
+
+After authenticating, create a TOTP configuration with `POST /v1/users/me/totp/` and register the `uri` from the response with an authenticator app.  
+Within five minutes of creation, send the code from the app to `POST /v1/users/me/totp/confirm/` in the format `{"code": "123456"}` to enable TOTP.
+
+Recovery codes are returned when confirmation succeeds. Store them securely. Each code can only be used once.
+
+Creating or deleting a TOTP configuration requires reauthentication if five minutes or more have passed since authentication. Send the password in the format `{"password": "password"}` to `POST /v1/users/reauth/` for JWT or `POST /v1/users/sessions/reauth/` for sessions.
+
+##### Signing In and Reauthenticating with TOTP
+
+If TOTP is enabled, a password-based sign-in or reauthentication returns `401` with `reason: "mfa_required"` and an `mfa_token`. Send the `mfa_token` and a code from the authenticator app or a recovery code in the format `{"mfa_token": "...", "code": "..."}` to the appropriate endpoint:
+
+| Operation | Authentication | TOTP code | Recovery code |
+| --- | --- | --- | --- |
+| Sign-in | JWT | `POST /v1/users/sign-in/totp/` | `POST /v1/users/sign-in/recovery-code/` |
+| Sign-in | Session | `POST /v1/users/sessions/totp/` | `POST /v1/users/sessions/recovery-code/` |
+| Reauthentication | JWT | `POST /v1/users/reauth/totp/` | `POST /v1/users/reauth/recovery-code/` |
+| Reauthentication | Session | `POST /v1/users/sessions/reauth/totp/` | `POST /v1/users/sessions/reauth/recovery-code/` |
+
+The `mfa_token` is valid for five minutes. Tokens for sign-in and reauthentication are not interchangeable. Continue to send the JWT access token or session cookie with reauthentication requests. Session requests also require a CSRF token.
+
+For JWT, successful additional authentication returns an access token and a refresh token. For sessions, cookies are set. The cookies are also updated after successful reauthentication, so use the new `csrf-token`.
 
 ### Serving Image Resources
 
