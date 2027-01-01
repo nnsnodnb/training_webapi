@@ -235,6 +235,15 @@ struct UserController: RouteCollection {
 }
 
 private extension UserController {
+  /// 既存ユーザーのパスワードを検証するか、新しいユーザーを作成します。
+  ///
+  /// 既存ユーザーに有効な TOTP 設定がある場合は、MFA トークンを含むエラーを送出します。
+  ///
+  /// - Parameters:
+  ///   - request: データベースへのアクセスと MFA トークンの署名に使用するリクエスト。
+  ///   - data: ユーザー名とパスワードを含む入力。
+  /// - Returns: 検証済みまたは新規作成されたユーザー。
+  /// - Throws: パスワードが不正な場合、MFA が必要な場合、またはデータベースや署名の処理に失敗した場合。
   func getOrCreateUser(request: Request, data: UserDTO) async throws -> User {
     // swiftlint:disable:next first_where
     if let user = try await User.query(on: request.db)
@@ -272,6 +281,14 @@ private extension UserController {
     }
   }
 
+  /// アクセストークンとリフレッシュトークンを発行します。
+  ///
+  /// - Parameters:
+  ///   - request: トークンの署名に使用するリクエスト。
+  ///   - authTime: 認証時刻。`nil` の場合はトークンの発行時刻を使用します。
+  ///   - userID: トークンの対象ユーザーの ID。
+  /// - Returns: 署名済みのアクセストークンとリフレッシュトークン。
+  /// - Throws: トークンの署名に失敗した場合。
   func generateTokens(request: Request, authTime: Date?, userID: UUID) async throws -> Tokens {
     let issuedAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
     let authTime = authTime ?? issuedAt
@@ -286,6 +303,13 @@ private extension UserController {
     return tokens
   }
 
+  /// MFA トークンを検証し、サインイン用であることを確認します。
+  ///
+  /// - Parameters:
+  ///   - request: トークンの検証に使用するリクエスト。
+  ///   - mfaToken: 検証する MFA トークン。
+  /// - Returns: 検証済みのトークンのペイロード。
+  /// - Throws: トークンの検証に失敗した場合、または用途がサインイン用でない場合。
   func verifySignInMFAToken(request: Request, mfaToken: String) async throws -> JWTPayload {
     do {
       let payload = try await request.jwt.verify(mfaToken, as: JWTPayload.self)
@@ -298,6 +322,13 @@ private extension UserController {
     }
   }
 
+  /// MFA トークンを検証し、再認証用であることを確認します。
+  ///
+  /// - Parameters:
+  ///   - request: トークンの検証に使用するリクエスト。
+  ///   - mfaToken: 検証する MFA トークン。
+  /// - Returns: 検証済みのトークンのペイロード。
+  /// - Throws: トークンの検証に失敗した場合、または用途が再認証用でない場合。
   func verifyReauthMFAToken(request: Request, mfaToken: String) async throws -> JWTPayload {
     do {
       let payload = try await request.jwt.verify(mfaToken, as: JWTPayload.self)
@@ -310,6 +341,11 @@ private extension UserController {
     }
   }
 
+  /// サインイン用 MFA トークンと TOTP コードを検証します。
+  ///
+  /// - Parameter request: MFA トークンと TOTP コードを含むリクエスト。
+  /// - Returns: トークンとコードに対応するユーザー。
+  /// - Throws: 入力、トークンまたはコードが不正な場合、有効な TOTP 設定がない場合、またはデータベース処理に失敗した場合。
   func verifySignInTOTPCode(request: Request) async throws -> User {
     try AuthTOTPValidator.validate(content: request)
     let data = try request.content.decode(MFAToken.self, as: .json)
@@ -334,6 +370,13 @@ private extension UserController {
     return totp.user
   }
 
+  /// 再認証用 MFA トークンと TOTP コードを検証します。
+  ///
+  /// トークンのユーザーが、リクエストで認証済みのユーザーと一致することも確認します。
+  ///
+  /// - Parameter request: 認証済みユーザー、MFA トークンと TOTP コードを含むリクエスト。
+  /// - Returns: トークンとコードに対応するユーザー。
+  /// - Throws: 認証や入力の検証に失敗した場合、有効な TOTP 設定がない場合、またはデータベース処理に失敗した場合。
   func verifyReauthTOTPCode(request: Request) async throws -> User {
     let user = try request.auth.require(UserDTO.self).toModel()
     let userID = try user.requireID()
@@ -364,6 +407,13 @@ private extension UserController {
     return totp.user
   }
 
+  /// サインイン用 MFA トークンとリカバリーコードを検証します。
+  ///
+  /// 有効なリカバリーコードは使用済みとして論理削除します。
+  ///
+  /// - Parameter request: MFA トークンとリカバリーコードを含むリクエスト。
+  /// - Returns: トークンとコードに対応するユーザー。
+  /// - Throws: 入力、トークンまたはコードが不正な場合、有効な TOTP 設定がない場合、またはデータベース処理に失敗した場合。
   func verifySignInRecoveryCode(request: Request) async throws -> User {
     try AuthRecoveryCodeValidator.validate(content: request)
     let data = try request.content.decode(MFAToken.self, as: .json)
@@ -400,6 +450,13 @@ private extension UserController {
     return user
   }
 
+  /// 再認証用 MFA トークンとリカバリーコードを検証します。
+  ///
+  /// トークンのユーザーと認証済みユーザーの一致を確認し、有効なコードを使用済みとして論理削除します。
+  ///
+  /// - Parameter request: 認証済みユーザー、MFA トークンとリカバリーコードを含むリクエスト。
+  /// - Returns: 認証済みのユーザー。
+  /// - Throws: 認証や入力の検証に失敗した場合、有効な TOTP 設定がない場合、またはデータベース処理に失敗した場合。
   func verifyReauthRecoveryCode(request: Request) async throws -> User {
     let user = try request.auth.require(UserDTO.self).toModel()
     let userID = try user.requireID()
@@ -440,6 +497,15 @@ private extension UserController {
     return user
   }
 
+  /// ユーザーをセッションに認証し、CSRF トークンを含むレスポンスを作成します。
+  ///
+  /// 既存のセッションがある場合は破棄し、認証時刻と新しい CSRF トークンを設定します。
+  ///
+  /// - Parameters:
+  ///   - request: セッションの更新に使用するリクエスト。
+  ///   - user: セッションに認証するユーザー。
+  /// - Returns: CSRF トークンを Cookie に設定した成功レスポンス。
+  /// - Throws: 既存セッションの削除に失敗した場合。
   func setCookiesResponse(request: Request, user: UserDTO) async throws -> Response {
     // ログイン前のセッションIDは破棄して新しく発行する
     if let sessionID = request.session.id {
