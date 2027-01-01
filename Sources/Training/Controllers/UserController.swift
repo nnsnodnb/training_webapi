@@ -42,8 +42,20 @@ struct UserController: RouteCollection {
       JWTBearerAuthenticator(),
       UserDTO.guardMiddleware(),
     )
-    // DELETE /v1/users/sessions/
-    usersProtected.delete("sessions", use: deleteSession)
+
+    usersProtected.group("sessions") { usersSession in
+      // DELETE /v1/users/sessions/
+      usersSession.delete(use: deleteSession)
+
+      usersSession.group("reauth") { usersSessionReauth in
+        // POST /v1/users/sessions/reauth/
+        usersSessionReauth.post(use: sessionReauth)
+        // POST /v1/users/sessions/reauth/totp/
+        usersSessionReauth.post("totp/", use: sessionReauthTOTP)
+        // POST /v1/users/sessions/reauth/recovery-code/
+        usersSessionReauth.post("recovery-code", use: sessionReauthRecoveryCode)
+      }
+    }
 
     usersProtected.group("reauth") { usersReauth in
       // POST /v1/users/reauth/
@@ -111,10 +123,7 @@ struct UserController: RouteCollection {
         throw Abort(.badRequest)
       }
     } catch {
-      let body = ErrorResponse(error: "refreshが無効または期限切れです。")
-      let response = Response(status: .badRequest)
-      try response.content.encode(body, as: .json)
-      return response
+      throw Abort(.badRequest, reason: "refreshが無効または期限切れです。")
     }
     guard let user = try await User.find(payload.userID, on: request.db) else {
       return Response(status: .notFound)
@@ -132,21 +141,21 @@ struct UserController: RouteCollection {
     let data = try request.content.decode(UserDTO.self)
 
     let user = try await getOrCreateUser(request: request, data: data).toDTO()
-    return try await setCookiesResponse(request: request, user: user)
+    return try await setCookiesResponse(request: request, user: user, authTime: nil)
   }
 
   @Sendable
   func sessionsTOTP(request: Request) async throws -> Response {
     let user = try await verifySignInTOTPCode(request: request)
 
-    return try await setCookiesResponse(request: request, user: user.toDTO())
+    return try await setCookiesResponse(request: request, user: user.toDTO(), authTime: nil)
   }
 
   @Sendable
   func sessionsRecoveryCode(request: Request) async throws -> Response {
     let user = try await verifySignInRecoveryCode(request: request)
 
-    return try await setCookiesResponse(request: request, user: user.toDTO())
+    return try await setCookiesResponse(request: request, user: user.toDTO(), authTime: nil)
   }
 
   @Sendable
@@ -158,35 +167,8 @@ struct UserController: RouteCollection {
 
   @Sendable
   func reauth(request: Request) async throws -> Response {
-    let user = try request.auth.require(UserDTO.self).toModel()
+    let user = try await verifyReauth(request: request)
     let userID = try user.requireID()
-
-    try ReauthValidator.validate(content: request)
-    let dto = try request.content.decode(UserDTO.PasswordInput.self, as: .json)
-    // パスワードの検証
-    guard try Argon2Swift.verifyHashString(password: dto.password, hash: user.password) else {
-      let body = ErrorResponse(error: "パスワードが間違っています。")
-      let response = Response(status: .badRequest)
-      try response.content.encode(body, as: .json)
-      return response
-    }
-    // 有効なTOTP設定がなければトークンを発行する
-    // swiftlint:disable:next contains_over_first_not_nil
-    guard try await TOTP.query(on: request.db) // swiftlint:disable:this first_where
-      .filter(\.$user.$id == userID)
-      .filter(\.$state == .enabled)
-      .first() == nil
-    else {
-      let response = Response(status: .unauthorized)
-      let authTime = Date.now
-      let mfaToken = try await request.jwt.sign(
-        JWTPayload.generateReauthMFAToken(issuedAt: authTime, authTime: authTime, userID: userID)
-      )
-
-      let content = MFARequiredErrorResponse(mfaToken: mfaToken)
-      try response.content.encode(content)
-      return response
-    }
 
     let response = Response(status: .ok)
     let tokens = try await generateTokens(request: request, authTime: .now, userID: userID)
@@ -217,6 +199,30 @@ struct UserController: RouteCollection {
     let response = Response(status: .ok)
     try response.content.encode(tokens, as: .json)
     return response
+  }
+
+  @Sendable
+  func sessionReauth(request: Request) async throws -> Response {
+    let user = try await verifyReauth(request: request)
+    request.auth.login(user.toDTO())
+
+    return try await setCookiesResponse(request: request, user: user.toDTO(), authTime: { .now })
+  }
+
+  @Sendable
+  func sessionReauthTOTP(request: Request) async throws -> Response {
+    let user = try await verifyReauthTOTPCode(request: request)
+    request.auth.login(user.toDTO())
+
+    return try await setCookiesResponse(request: request, user: user.toDTO(), authTime: { .now })
+  }
+
+  @Sendable
+  func sessionReauthRecoveryCode(request: Request) async throws -> Response {
+    let user = try await verifyReauthRecoveryCode(request: request)
+    request.auth.login(user.toDTO())
+
+    return try await setCookiesResponse(request: request, user: user.toDTO(), authTime: { .now })
   }
 
   @Sendable
@@ -301,6 +307,35 @@ private extension UserController {
     let tokens = Tokens(refreshToken: try await refreshToken, accessToken: try await accessToken)
 
     return tokens
+  }
+
+  func verifyReauth(request: Request) async throws -> User {
+    let user = try request.auth.require(UserDTO.self).toModel()
+    let userID = try user.requireID()
+
+    try ReauthValidator.validate(content: request)
+    let dto = try request.content.decode(UserDTO.PasswordInput.self, as: .json)
+    // パスワードの検証
+    guard try Argon2Swift.verifyHashString(password: dto.password, hash: user.password) else {
+      throw Abort(.badRequest, reason: "パスワードが間違っています。")
+    }
+    // 有効なTOTP設定がなければトークンを発行する
+    // swiftlint:disable:next contains_over_first_not_nil
+    guard try await TOTP.query(on: request.db) // swiftlint:disable:this first_where
+      .filter(\.$user.$id == userID)
+      .filter(\.$state == .enabled)
+      .first() == nil
+    else {
+      let authTime = Date.now
+      let mfaToken = try await request.jwt.sign(
+        JWTPayload.generateReauthMFAToken(issuedAt: authTime, authTime: authTime, userID: userID)
+      )
+
+      let content = MFARequiredErrorResponse(mfaToken: mfaToken)
+      throw APIError(status: .unauthorized, content: content)
+    }
+
+    return user
   }
 
   /// MFA トークンを検証し、サインイン用であることを確認します。
@@ -504,21 +539,42 @@ private extension UserController {
   /// - Parameters:
   ///   - request: セッションの更新に使用するリクエスト。
   ///   - user: セッションに認証するユーザー。
+  ///   - authTime: 優先して設定する認証時刻を返すクロージャー。`nil` の場合は同じユーザーの
+  ///     既存セッションの認証時刻を引き継ぎ、存在しなければ現在時刻を使用します。
   /// - Returns: CSRF トークンを Cookie に設定した成功レスポンス。
   /// - Throws: 既存セッションの削除に失敗した場合。
-  func setCookiesResponse(request: Request, user: UserDTO) async throws -> Response {
+  func setCookiesResponse(request: Request, user: UserDTO, authTime: (() -> Date)?) async throws -> Response {
+    let sessionAuthTimeString: String?
     // ログイン前のセッションIDは破棄して新しく発行する
     if let sessionID = request.session.id {
+      if request.session.authenticated(UserDTO.self) == user.sessionID {
+        sessionAuthTimeString = request.session.data["auth_time"]
+      } else {
+        sessionAuthTimeString = nil
+      }
       try await SessionRecord.query(on: request.db)
         .filter(\.$key == sessionID)
         .delete()
       request.session.id = nil
+    } else {
+      sessionAuthTimeString = nil
     }
 
     request.session.data = .init()
     request.auth.login(user)
     request.session.authenticate(user)
-    request.session.data["auth_time"] = Cookies.createAuthTime()
+    let authTimeString: String
+    if let authTime {
+      // 指定された認証日時があれば最優先
+      authTimeString = String(Int(authTime().timeIntervalSince1970))
+    } else if let sessionAuthTimeString {
+      // セッション内に認証時間があれば引き継ぐ
+      authTimeString = sessionAuthTimeString
+    } else {
+      // 指定された認証日時もセッション内にも認証時間がなければ現在で作成する
+      authTimeString = Cookies.createAuthTime()
+    }
+    request.session.data["auth_time"] = authTimeString
     let csrfToken = Cookies.createCsrfToken()
     request.session.data["csrf_token"] = csrfToken
 

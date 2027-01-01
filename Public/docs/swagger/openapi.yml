@@ -231,16 +231,16 @@ paths:
     delete:
       tags:
         - user
-      summary: セッションのログアウト
-      description: セッションを使ったサインインをしたユーザーをログアウトする
+      summary: セッションのサインアウト
+      description: セッションを使ったサインインをしたユーザーをサインアウトする
       operationId: deleteSession
       security:
         - cookieAuth: []
       responses:
         '204':
-          description: ログアウト成功
+          description: サインアウト成功
         '400':
-          description: ログアウト失敗
+          description: サインアウト失敗
           content:
             application/json:
               schema:
@@ -379,7 +379,8 @@ paths:
       summary: ユーザーの再認証
       description: |
         認証中のユーザーで再認証をする際に使用します。
-        有効なTOTPがあるとき
+        有効なTOTPがあるときは `Unauthorized` エラーを発生させます。  
+        TOTP コードと `Unauthorized` エラーでレスポンスボディにある `mfa_token` と一緒に `POST /v1/users/reauth/totp/` に送信してください。
       operationId: reauthUser
       security:
         - bearerAuth: []
@@ -388,14 +389,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                password:
-                  type: string
-                  example: 12345678
-                  minimum: 8
-              required:
-                - password
+              $ref: '#/components/schemas/Reauth'
       responses:
         '200':
           description: 再認証成功
@@ -530,6 +524,45 @@ paths:
                 required:
                   - reason
                   - error
+  /v1/users/sessions/reauth/:
+    post:
+      tags:
+        - user
+      summary: セッションユーザーの再認証
+      description: |
+        セッションで認証中のユーザーで再認証をする際に使用します。
+        有効なTOTPがあるときは `Unauthorized` エラーを発生させます。  
+        TOTP コードと `Unauthorized` エラーでレスポンスボディにある `mfa_token` と一緒に `POST /v1/users/sessions/reauth/totp/` に送信してください。
+      operationId: reauthSessionUser
+      security:
+        - cookieAuth: []
+      requestBody:
+        description: 再認証
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reauth'
+      responses:
+        '200':
+          description: 再認証成功
+        '400':
+          description: 再認証失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: TOTPが必要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MFARequiredError'
+        '403':
+          description: CSRF トークンエラー
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CSRFTokenError'
   /v1/users/me/:
     delete:
       tags:
@@ -548,6 +581,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  # TOTP
   /v1/users/me/totp/:
     get:
       tags:
@@ -1187,6 +1221,15 @@ components:
       required:
         - mfa_token
         - code
+    Reauth:
+      type: object
+      properties:
+        password:
+          type: string
+          example: '12345678'
+          minimum: 8
+      required:
+        - password
     RefreshAuthTokens:
       type: object
       properties:

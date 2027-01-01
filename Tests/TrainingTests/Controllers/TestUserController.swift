@@ -62,6 +62,87 @@ struct TestUserController {
     )
   }
 
+  @Test("セッションの認証時刻は同じユーザーなら維持し、別ユーザーなら更新する")
+  func sessionSignInPreservesAuthTimeOnlyForSameUser() async throws {
+    try await withMigrationApp { app in
+      _ = try await createUser(on: app, username: "first-user")
+      _ = try await createUser(on: app, username: "second-user")
+      var sessionCookie: HTTPCookies.Value?
+      let oldAuthTime = "1000000000"
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/",
+        beforeRequest: { request in
+          try request.content.encode(UserDTO(username: "first-user", password: "very_secret_password"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .ok)
+          sessionCookie = response.headers.setCookie?["vapor-session"]
+        },
+      )
+
+      let firstCookie = try #require(sessionCookie)
+      let firstSession = try #require(
+        // swiftlint:disable:next first_where
+        try await SessionRecord.query(on: app.db)
+          .filter(\.$key == .init(string: firstCookie.string))
+          .first(),
+      )
+      let initialAuthTime = try #require(firstSession.data["auth_time"].flatMap(TimeInterval.init))
+      #expect(initialAuthTime >= Date.now.addingTimeInterval(-5).timeIntervalSince1970)
+      firstSession.data["auth_time"] = oldAuthTime
+      try await firstSession.save(on: app.db)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/",
+        beforeRequest: { request in
+          request.headers.cookie = ["vapor-session": firstCookie]
+          try request.content.encode(UserDTO(username: "first-user", password: "very_secret_password"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .ok)
+          sessionCookie = response.headers.setCookie?["vapor-session"]
+        },
+      )
+
+      let secondCookie = try #require(sessionCookie)
+      #expect(secondCookie.string != firstCookie.string)
+      let secondSession = try #require(
+        // swiftlint:disable:next first_where
+        try await SessionRecord.query(on: app.db)
+          .filter(\.$key == .init(string: secondCookie.string))
+          .first(),
+      )
+      #expect(secondSession.data["auth_time"] == oldAuthTime)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/",
+        beforeRequest: { request in
+          request.headers.cookie = ["vapor-session": secondCookie]
+          try request.content.encode(UserDTO(username: "second-user", password: "very_secret_password"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .ok)
+          sessionCookie = response.headers.setCookie?["vapor-session"]
+        },
+      )
+
+      let thirdCookie = try #require(sessionCookie)
+      #expect(thirdCookie.string != secondCookie.string)
+      let thirdSession = try #require(
+        // swiftlint:disable:next first_where
+        try await SessionRecord.query(on: app.db)
+          .filter(\.$key == .init(string: thirdCookie.string))
+          .first(),
+      )
+      let switchedAuthTime = try #require(thirdSession.data["auth_time"].flatMap(TimeInterval.init))
+      #expect(switchedAuthTime >= Date.now.addingTimeInterval(-5).timeIntervalSince1970)
+    }
+  }
+
   @Test("Test sign-in Route at first")
   func testSignInAtFirst() async throws {
     let dto = UserDTO(username: "nnsnodnb", password: "very_secret_password")

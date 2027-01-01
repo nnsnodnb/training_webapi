@@ -9,5 +9,13 @@ import Foundation
 import Vapor
 
 struct ErrorResponse: Content {
-  let error: String
+  // MARK: - Properties
+  let error: Bool
+  let reason: String
+
+  // MARK: - Initialize
+  init(reason: String) {
+    self.error = true
+    self.reason = reason
+  }
 }
