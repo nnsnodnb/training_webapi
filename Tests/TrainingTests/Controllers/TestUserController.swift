@@ -62,6 +62,465 @@ struct TestUserController {
     )
   }
 
+  private func sessionRecord(on app: Application, cookie: HTTPCookies.Value) async throws -> SessionRecord {
+    try #require(
+      // swiftlint:disable:next first_where
+      try await SessionRecord.query(on: app.db)
+        .filter(\.$key == .init(string: cookie.string))
+        .first(),
+    )
+  }
+
+  private func createSession(on app: Application, username: String = "nnsnodnb") async throws
+    -> (session: HTTPCookies.Value, csrf: HTTPCookies.Value) {
+    var session: HTTPCookies.Value?
+    var csrf: HTTPCookies.Value?
+    try await app.testing().test(
+      .POST,
+      "v1/users/sessions/",
+      beforeRequest: { request in
+        try request.content.encode(UserDTO(username: username, password: "very_secret_password"))
+      },
+      afterResponse: { response in
+        #expect(response.status == .ok)
+        session = response.headers.setCookie?["vapor-session"]
+        csrf = response.headers.setCookie?["csrf-token"]
+      },
+    )
+    return (try #require(session), try #require(csrf))
+  }
+
+  private func sessionHeaders(session: HTTPCookies.Value, csrf: HTTPCookies.Value) -> HTTPHeaders {
+    var headers = HTTPHeaders()
+    headers.cookie = ["vapor-session": session, "csrf-token": csrf]
+    headers.add(name: "X-CSRF-Token", value: csrf.string)
+    return headers
+  }
+
+  @Test("セッション作成はパスワードを検証してCookieを発行する")
+  func sessionSignInValidatesPassword() async throws {
+    try await withMigrationApp { app in
+      let user = try await createUser(on: app)
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/",
+        beforeRequest: { request in
+          try request.content.encode(UserDTO(username: "nnsnodnb", password: "wrong_password"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+          #expect(response.headers.setCookie?["vapor-session"] == nil)
+        },
+      )
+
+      let cookies = try await createSession(on: app)
+      let session = try await sessionRecord(on: app, cookie: cookies.session)
+      #expect(Session(data: session.data).authenticated(UserDTO.self) == user.username)
+      #expect(session.data["csrf_token"] == cookies.csrf.string)
+      #expect(session.data["auth_time"] != nil)
+    }
+  }
+
+  @Test("TOTPコードを検証してセッションを作成する")
+  func sessionSignInTOTPValidatesCode() async throws {
+    try await withMigrationApp { app in
+      let user = try await createUser(on: app)
+      let userID = try user.requireID()
+      let (_, key) = try await createTOTP(on: app, for: userID)
+      let token = try await generateMFAToken(app, for: userID)
+      let invalidCode = try invalidTOTPCode(for: key)
+      let authenticator = Authentication::TOTP(key: SymmetricKey(data: key), digest: .sha256, digits: .six, interval: 30)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/totp/",
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: invalidCode))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+          #expect(response.headers.setCookie?["vapor-session"] == nil)
+        },
+      )
+
+      var sessionCookie: HTTPCookies.Value?
+      var csrfCookie: HTTPCookies.Value?
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/totp/",
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: authenticator.generate(time: .now)))
+        },
+        afterResponse: { response in
+          #expect(response.status == .ok)
+          sessionCookie = response.headers.setCookie?["vapor-session"]
+          csrfCookie = response.headers.setCookie?["csrf-token"]
+        },
+      )
+      let session = try await sessionRecord(on: app, cookie: try #require(sessionCookie))
+      let csrf = try #require(csrfCookie)
+      #expect(Session(data: session.data).authenticated(UserDTO.self) == user.username)
+      #expect(session.data["csrf_token"] == csrf.string)
+    }
+  }
+
+  @Test("リカバリーコードを検証してセッションを作成し、コードを消費する")
+  func sessionSignInRecoveryCodeConsumesCode() async throws {
+    try await withMigrationApp { app in
+      let user = try await createUser(on: app)
+      let userID = try user.requireID()
+      _ = try await createTOTP(on: app, for: userID)
+      let code = "ABCD-EFGH-JKLM"
+      let recoveryCode = RecoveryCode(code: RecoveryCode.hashed(code), userID: userID)
+      try await recoveryCode.save(on: app.db)
+      let token = try await generateMFAToken(app, for: userID)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/recovery-code/",
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: "WXYZ-2345-6789"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+          #expect(response.headers.setCookie?["vapor-session"] == nil)
+        },
+      )
+      #expect(try await RecoveryCode.query(on: app.db).filter(\.$deleted == nil).all().count == 1)
+
+      var sessionCookie: HTTPCookies.Value?
+      var csrfCookie: HTTPCookies.Value?
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/recovery-code/",
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: code))
+        },
+        afterResponse: { response in
+          #expect(response.status == .ok)
+          sessionCookie = response.headers.setCookie?["vapor-session"]
+          csrfCookie = response.headers.setCookie?["csrf-token"]
+        },
+      )
+      let session = try await sessionRecord(on: app, cookie: try #require(sessionCookie))
+      let csrf = try #require(csrfCookie)
+      #expect(Session(data: session.data).authenticated(UserDTO.self) == user.username)
+      #expect(session.data["csrf_token"] == csrf.string)
+      #expect(try await RecoveryCode.query(on: app.db).filter(\.$deleted == nil).all().isEmpty)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/recovery-code/",
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: code))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+        },
+      )
+    }
+  }
+
+  @Test("セッション削除は認証とCSRFトークンを要求する")
+  func sessionDeleteRequiresAuthenticationAndCSRF() async throws {
+    try await withMigrationApp { app in
+      _ = try await createUser(on: app)
+      try await app.testing().test(.DELETE, "v1/users/sessions/") { response in
+        #expect(response.status == .unauthorized)
+      }
+
+      let cookies = try await createSession(on: app)
+      var missingCSRF = HTTPHeaders()
+      missingCSRF.cookie = ["vapor-session": cookies.session]
+      try await app.testing().test(.DELETE, "v1/users/sessions/", headers: missingCSRF) { response in
+        #expect(response.status == .forbidden)
+      }
+      _ = try await sessionRecord(on: app, cookie: cookies.session)
+
+      try await app.testing().test(
+        .DELETE,
+        "v1/users/sessions/",
+        headers: sessionHeaders(session: cookies.session, csrf: cookies.csrf),
+      ) { response in
+        #expect(response.status == .noContent)
+      }
+      // swiftlint:disable:next first_where
+      let deleted = try await SessionRecord.query(on: app.db)
+        .filter(\.$key == .init(string: cookies.session.string))
+        .first()
+      #expect(deleted == nil)
+    }
+  }
+
+  @Test("セッション再認証は認証とCSRFトークンを要求する")
+  func sessionReauthRequiresAuthenticationAndCSRF() async throws {
+    try await withMigrationApp { app in
+      _ = try await createUser(on: app)
+      let cookies = try await createSession(on: app)
+      var missingCSRF = HTTPHeaders()
+      missingCSRF.cookie = ["vapor-session": cookies.session]
+
+      for path in [
+        "v1/users/sessions/reauth/",
+        "v1/users/sessions/reauth/totp/",
+        "v1/users/sessions/reauth/recovery-code/",
+      ] {
+        try await app.testing().test(.POST, path) { response in
+          #expect(response.status == .unauthorized)
+        }
+        try await app.testing().test(.POST, path, headers: missingCSRF) { response in
+          #expect(response.status == .forbidden)
+        }
+      }
+    }
+  }
+
+  @Test("セッションのパスワード再認証は認証時刻を更新する")
+  func sessionReauthValidatesPassword() async throws {
+    try await withMigrationApp { app in
+      let user = try await createUser(on: app)
+      let cookies = try await createSession(on: app)
+      let session = try await sessionRecord(on: app, cookie: cookies.session)
+      session.data["auth_time"] = "1000000000"
+      try await session.save(on: app.db)
+      let headers = sessionHeaders(session: cookies.session, csrf: cookies.csrf)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(UserDTO.PasswordInput(password: "wrong_password"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+          #expect(response.headers.setCookie?["vapor-session"] == nil)
+        },
+      )
+      let unchanged = try await sessionRecord(on: app, cookie: cookies.session)
+      #expect(unchanged.data["auth_time"] == "1000000000")
+
+      var newSession: HTTPCookies.Value?
+      var newCSRF: HTTPCookies.Value?
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(UserDTO.PasswordInput(password: "very_secret_password"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .ok)
+          newSession = response.headers.setCookie?["vapor-session"]
+          newCSRF = response.headers.setCookie?["csrf-token"]
+        },
+      )
+      let newCookie = try #require(newSession)
+      #expect(newCookie.string != cookies.session.string)
+      let updated = try await sessionRecord(on: app, cookie: newCookie)
+      #expect(Session(data: updated.data).authenticated(UserDTO.self) == user.username)
+      let authTime = try #require(updated.data["auth_time"].flatMap(TimeInterval.init))
+      #expect(authTime >= Date.now.addingTimeInterval(-5).timeIntervalSince1970)
+      let csrf = try #require(newCSRF)
+      #expect(updated.data["csrf_token"] == csrf.string)
+
+      _ = try await createTOTP(on: app, for: try user.requireID())
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/",
+        headers: sessionHeaders(session: newCookie, csrf: csrf),
+        beforeRequest: { request in
+          try request.content.encode(UserDTO.PasswordInput(password: "very_secret_password"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .unauthorized)
+          let body = try response.content.decode(MFARequiredErrorResponse.self)
+          #expect(body.reason == "mfa_required")
+          let payload = try await app.jwt.keys.verify(body.mfaToken, as: JWTPayload.self)
+          #expect(payload.userID == user.id)
+          #expect(payload.tokenType.isReauthMFAToken)
+        },
+      )
+    }
+  }
+
+  @Test("セッションのTOTP再認証はユーザーとコードを検証する")
+  func sessionReauthTOTPValidatesUserAndCode() async throws {
+    try await withMigrationApp { app in
+      let user = try await createUser(on: app)
+      let userID = try user.requireID()
+      let other = try await createUser(on: app, username: "other-user")
+      let cookies = try await createSession(on: app)
+      let session = try await sessionRecord(on: app, cookie: cookies.session)
+      session.data["auth_time"] = "1000000000"
+      try await session.save(on: app.db)
+      let (_, key) = try await createTOTP(on: app, for: userID)
+      let token = try await generateMFAToken(app, for: userID, reauth: true)
+      let otherToken = try await generateMFAToken(app, for: try other.requireID(), reauth: true)
+      let signInToken = try await generateMFAToken(app, for: userID)
+      let invalidCode = try invalidTOTPCode(for: key)
+      let authenticator = Authentication::TOTP(key: SymmetricKey(data: key), digest: .sha256, digits: .six, interval: 30)
+      let headers = sessionHeaders(session: cookies.session, csrf: cookies.csrf)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/totp/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: signInToken, code: authenticator.generate(time: .now)))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+        },
+      )
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/totp/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: otherToken, code: authenticator.generate(time: .now)))
+        },
+        afterResponse: { response in
+          #expect(response.status == .unauthorized)
+        },
+      )
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/totp/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: invalidCode))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+          #expect(response.headers.setCookie?["vapor-session"] == nil)
+        },
+      )
+      let unchanged = try await sessionRecord(on: app, cookie: cookies.session)
+      #expect(unchanged.data["auth_time"] == "1000000000")
+
+      var newSession: HTTPCookies.Value?
+      var newCSRF: HTTPCookies.Value?
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/totp/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: authenticator.generate(time: .now)))
+        },
+        afterResponse: { response in
+          #expect(response.status == .ok)
+          newSession = response.headers.setCookie?["vapor-session"]
+          newCSRF = response.headers.setCookie?["csrf-token"]
+        },
+      )
+      let newCookie = try #require(newSession)
+      #expect(newCookie.string != cookies.session.string)
+      let updated = try await sessionRecord(on: app, cookie: newCookie)
+      #expect(Session(data: updated.data).authenticated(UserDTO.self) == user.username)
+      let authTime = try #require(updated.data["auth_time"].flatMap(TimeInterval.init))
+      #expect(authTime >= Date.now.addingTimeInterval(-5).timeIntervalSince1970)
+      let csrf = try #require(newCSRF)
+      #expect(updated.data["csrf_token"] == csrf.string)
+    }
+  }
+
+  @Test("セッションのリカバリーコード再認証はコードを消費する")
+  func sessionReauthRecoveryCodeConsumesCode() async throws {
+    try await withMigrationApp { app in
+      let user = try await createUser(on: app)
+      let userID = try user.requireID()
+      let other = try await createUser(on: app, username: "other-user")
+      let cookies = try await createSession(on: app)
+      let session = try await sessionRecord(on: app, cookie: cookies.session)
+      session.data["auth_time"] = "1000000000"
+      try await session.save(on: app.db)
+      _ = try await createTOTP(on: app, for: userID)
+      let code = "ABCD-EFGH-JKLM"
+      let recoveryCode = RecoveryCode(code: RecoveryCode.hashed(code), userID: userID)
+      try await recoveryCode.save(on: app.db)
+      let token = try await generateMFAToken(app, for: userID, reauth: true)
+      let otherToken = try await generateMFAToken(app, for: try other.requireID(), reauth: true)
+      let signInToken = try await generateMFAToken(app, for: userID)
+      let headers = sessionHeaders(session: cookies.session, csrf: cookies.csrf)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/recovery-code/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: signInToken, code: code))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+        },
+      )
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/recovery-code/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: otherToken, code: code))
+        },
+        afterResponse: { response in
+          #expect(response.status == .unauthorized)
+        },
+      )
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/recovery-code/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: "WXYZ-2345-6789"))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+          #expect(response.headers.setCookie?["vapor-session"] == nil)
+        },
+      )
+      #expect(try await RecoveryCode.query(on: app.db).filter(\.$deleted == nil).all().count == 1)
+      let unchanged = try await sessionRecord(on: app, cookie: cookies.session)
+      #expect(unchanged.data["auth_time"] == "1000000000")
+
+      var newSession: HTTPCookies.Value?
+      var newCSRF: HTTPCookies.Value?
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/recovery-code/",
+        headers: headers,
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: code))
+        },
+        afterResponse: { response in
+          #expect(response.status == .ok)
+          newSession = response.headers.setCookie?["vapor-session"]
+          newCSRF = response.headers.setCookie?["csrf-token"]
+        },
+      )
+      let newCookie = try #require(newSession)
+      #expect(newCookie.string != cookies.session.string)
+      let updated = try await sessionRecord(on: app, cookie: newCookie)
+      #expect(Session(data: updated.data).authenticated(UserDTO.self) == user.username)
+      let authTime = try #require(updated.data["auth_time"].flatMap(TimeInterval.init))
+      #expect(authTime >= Date.now.addingTimeInterval(-5).timeIntervalSince1970)
+      let csrf = try #require(newCSRF)
+      #expect(updated.data["csrf_token"] == csrf.string)
+      #expect(try await RecoveryCode.query(on: app.db).filter(\.$deleted == nil).all().isEmpty)
+
+      try await app.testing().test(
+        .POST,
+        "v1/users/sessions/reauth/recovery-code/",
+        headers: sessionHeaders(session: newCookie, csrf: csrf),
+        beforeRequest: { request in
+          try request.content.encode(MFAToken(mfaToken: token, code: code))
+        },
+        afterResponse: { response in
+          #expect(response.status == .badRequest)
+        },
+      )
+    }
+  }
+
   @Test("セッションの認証時刻は同じユーザーなら維持し、別ユーザーなら更新する")
   func sessionSignInPreservesAuthTimeOnlyForSameUser() async throws {
     try await withMigrationApp { app in
