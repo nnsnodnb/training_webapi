@@ -9,22 +9,27 @@ import Authentication
 import Crypto
 import Fluent
 import Foundation
-import JWT
 import Vapor
 
 struct TOTPController: RouteCollection {
   func boot(routes: any RoutesBuilder) throws {
-    let users = routes.grouped("v1", "users", "me", "totp")
-      .grouped(JWTBearerAuthenticator())
-      .grouped(UserDTO.guardMiddleware())
-    // GET /v1/users/me/totp/
-    users.get(use: getTOTP)
-    // POST /v1/users/me/totp/
-    users.post(use: createTOTP)
-    // DELETE /v1/users/me/totp/
-    users.delete(use: deleteTOTP)
-    // POST /v1/users/me/totp/confirm/
-    users.post("confirm", use: confirmTOTP)
+    routes
+      .grouped(
+        UserSessionAuthenticator(),
+        CSRFMiddleware(),
+        JWTBearerAuthenticator(),
+        UserDTO.guardMiddleware(),
+      )
+      .group("v1", "users", "me", "totp") { usersTOTP in
+        // GET /v1/users/me/totp/
+        usersTOTP.get(use: getTOTP)
+        // POST /v1/users/me/totp/
+        usersTOTP.post(use: createTOTP)
+        // DELETE /v1/users/me/totp/
+        usersTOTP.delete(use: deleteTOTP)
+        // POST /v1/users/me/totp/confirm/
+        usersTOTP.post("confirm", use: confirmTOTP)
+      }
   }
 
   @Sendable
@@ -50,13 +55,8 @@ struct TOTPController: RouteCollection {
   func createTOTP(request: Request) async throws -> Response {
     let user = try request.auth.require(UserDTO.self).toModel()
     let userID = try user.requireID()
-    let payload: JWTPayload
-    do {
-      payload = try await request.jwt.verify(as: JWTPayload.self)
-    } catch {
-      throw Abort(.unauthorized)
-    }
-    guard payload.authTime.value.addingTimeInterval(5 * 60) > Date.now else {
+    let authTime = try await request.getAuthTime()
+    guard authTime.addingTimeInterval(5 * 60) > Date.now else {
       // 5分以上経過しているので再認証が必要
       throw Abort(.forbidden, reason: "reauth_required")
     }
@@ -95,13 +95,8 @@ struct TOTPController: RouteCollection {
   func deleteTOTP(request: Request) async throws -> Response {
     let user = try request.auth.require(UserDTO.self).toModel()
     let userID = try user.requireID()
-    let payload: JWTPayload
-    do {
-      payload = try await request.jwt.verify(as: JWTPayload.self)
-    } catch {
-      throw Abort(.unauthorized)
-    }
-    guard payload.authTime.value.addingTimeInterval(5 * 60) > Date.now else {
+    let authTime = try await request.getAuthTime()
+    guard authTime.addingTimeInterval(5 * 60) > Date.now else {
       // 5分以上経過しているので再認証が必要
       throw Abort(.forbidden, reason: "reauth_required")
     }

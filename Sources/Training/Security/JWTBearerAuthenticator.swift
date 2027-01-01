@@ -12,6 +12,9 @@ import Vapor
 
 struct JWTBearerAuthenticator: AsyncBearerAuthenticator {
   func authenticate(bearer: BearerAuthorization, for request: Request) async throws {
+    // すでにセッションで認証済みならなにもしない
+    guard !request.auth.has(UserDTO.self) else { return }
+
     let payload: JWTPayload
     do {
       payload = try await request.jwt.verify(as: JWTPayload.self)

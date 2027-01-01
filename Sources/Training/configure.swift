@@ -10,13 +10,12 @@ func configure(_ app: Application, inMemory: Bool = false) async throws {
     HTTPCookies.Value(
       string: sessionID.string,
       maxAge: 60 * 60 * 24 * 7, // 1 week
-      isSecure: false, // ローカルホストのため
+      isSecure: app.environment == .production,
       isHTTPOnly: true,
       sameSite: .lax,
     )
   }
   app.sessions.use(.fluent(.sqlite))
-  app.middleware.use(app.sessions.middleware)
   // Middleware
   let corsConfiguration = CORSMiddleware.Configuration(
     allowedOrigin: .originBased,
@@ -26,6 +25,8 @@ func configure(_ app: Application, inMemory: Bool = false) async throws {
   app.middleware.use(CORSMiddleware(configuration: corsConfiguration), at: .beginning)
   app.middleware.use(MaintenanceMiddleware())
   app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
+  app.middleware.use(APIErrorMiddleware())
+  app.middleware.use(app.sessions.middleware)
   // JWT
   await app.jwt.keys.add(hmac: "R5b6V4UAS0HpGYtJXljmn42vahcqY3waKqK1RwaY6CE", digestAlgorithm: .sha256)
   // Database

@@ -123,7 +123,7 @@ paths:
     post:
       tags:
         - user
-      summary: リカバリーコードでサインインの確認
+      summary: リカバリーコードによるサインインの確認
       description: |
         TOTP 設定があるユーザーで `POST /v1/users/sign-in/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとに TOTP 設定はあるが、 TOTP をなくしたなどで復旧が必要がリカバリーコードを使用してサインインをするためのエンドポイントです。  
         サインインで取得した `mfa_token` も同時に送る必要があります。
@@ -197,6 +197,181 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthTokens'
+  /v1/users/sessions/:
+    post:
+      tags:
+        - user
+      summary: セッションによるサインイン
+      description: |
+        ユーザー名とパスワードの一致でセッションを作成します。  
+        セッションによるサインインと新規登録はこのエンドポイントで行います。  
+        ログイン使用としたとき有効な TOTP があるときは `Unauthorized` エラーを発生させます。  
+        TOTP コードと `Unauthorized` エラーでレスポンスボディにある `mfa_token` と一緒に `POST /v1/users/sessions/totp/` に送信してください。
+      operationId: createSessions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignIn'
+      responses:
+        '200':
+          description: サインイン成功
+        '400':
+          description: サインイン失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: TOTPが必要
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MFARequiredError'
+    delete:
+      tags:
+        - user
+      summary: セッションのログアウト
+      description: セッションを使ったサインインをしたユーザーをログアウトする
+      operationId: deleteSession
+      security:
+        - cookieAuth: []
+      responses:
+        '204':
+          description: ログアウト成功
+        '400':
+          description: ログアウト失敗
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未認証
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: CSRF トークンエラー
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CSRFTokenError'
+  /v1/users/sessions/totp/:
+    post:
+      tags:
+        - user
+      summary: TOTP によるセッションログイン確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/sessions/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとにこちらで再度 TOTP コードを送信します。
+      operationId: createSessionsTOTP
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: サインイン成功
+        '400':
+          description: サインイン失敗
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '403':
+          description: CSRF トークンエラー
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CSRFTokenError'
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/sessions/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: リカバリーコードによるセッションログイン確認
+      description: |
+        TOTP 設定があるユーザーで `POST /v1/users/sessions/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとに TOTP 設定はあるが、 TOTP をなくしたなどで復旧が必要がリカバリーコードを使用してサインインをするためのエンドポイントです。  
+        サインインで取得した `mfa_token` も同時に送る必要があります。
+      operationId: createSessionsRecoveryCode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: サインイン成功
+        '400':
+          description: サインイン失敗
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    enum:
+                      - 'invalid_code'
+                      - 'invalid_mfa_token'
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '403':
+          description: CSRF トークンエラー
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CSRFTokenError'
+        '409':
+          description: 有効なTOTPがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
   /v1/users/reauth/:
     post:
       tags:
@@ -1269,6 +1444,18 @@ components:
       required:
         - reason
         - error
+    CSRFTokenError:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: invalid_csrf_token
+        error:
+          type: boolean
+          example: true
+      required:
+        - reason
+        - error
   requestBodies:
     {}
   securitySchemes:
@@ -1276,3 +1463,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: vapor-session

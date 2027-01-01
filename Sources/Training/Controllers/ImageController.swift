@@ -13,8 +13,12 @@ import Vapor
 struct ImageController: RouteCollection {
   func boot(routes: any RoutesBuilder) throws {
     let images = routes
-      .grouped(JWTBearerAuthenticator())
-      .grouped(UserDTO.guardMiddleware())
+      .grouped(
+        UserSessionAuthenticator(),
+        CSRFMiddleware(),
+        JWTBearerAuthenticator(),
+        UserDTO.guardMiddleware(),
+      )
       .grouped("v1", "images")
     // POST /v1/images/
     images.on(.POST, "", body: .collect(maxSize: "15mb"), use: upload)

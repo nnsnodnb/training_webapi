@@ -12,8 +12,12 @@ import VaporCursorPagination
 struct TaskController: RouteCollection {
   func boot(routes: any RoutesBuilder) throws {
     let tasks = routes
-      .grouped(JWTBearerAuthenticator())
-      .grouped(UserDTO.guardMiddleware())
+      .grouped(
+        UserSessionAuthenticator(),
+        CSRFMiddleware(),
+        JWTBearerAuthenticator(),
+        UserDTO.guardMiddleware(),
+      )
       .grouped("v1", "tasks")
     // GET /v1/tasks/
     tasks.get(use: index)

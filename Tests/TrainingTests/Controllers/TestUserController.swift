@@ -297,17 +297,21 @@ struct TestUserController {
       var headers = HTTPHeaders()
       headers.bearerAuthorization = .init(token: try await generateAccessToken(app, for: userID))
 
-      for token in [reauthToken, expiredSignInToken] {
-        try await app.testing().test(
-          .POST,
-          "v1/users/sign-in/totp/",
-          beforeRequest: { request in
-            try request.content.encode(MFAToken(mfaToken: token, code: code))
-          },
-          afterResponse: { response in
-            #expect(response.status == .badRequest)
-          },
-        )
+      for path in ["v1/users/sign-in/totp/", "v1/users/sessions/totp/"] {
+        for token in [reauthToken, expiredSignInToken, "invalid"] {
+          try await app.testing().test(
+            .POST,
+            path,
+            beforeRequest: { request in
+              try request.content.encode(MFAToken(mfaToken: token, code: code))
+            },
+            afterResponse: { response in
+              #expect(response.status == .badRequest)
+              let reason = try response.content.get(String.self, at: "reason")
+              #expect(reason == "invalid_mfa_token")
+            },
+          )
+        }
       }
 
       for token in [signInToken, expiredReauthToken] {
@@ -677,17 +681,21 @@ struct TestUserController {
       var headers = HTTPHeaders()
       headers.bearerAuthorization = .init(token: try await generateAccessToken(app, for: userID))
 
-      for token in [reauthToken, expiredSignInToken] {
-        try await app.testing().test(
-          .POST,
-          "v1/users/sign-in/recovery-code/",
-          beforeRequest: { request in
-            try request.content.encode(MFAToken(mfaToken: token, code: code))
-          },
-          afterResponse: { response in
-            #expect(response.status == .badRequest)
-          },
-        )
+      for path in ["v1/users/sign-in/recovery-code/", "v1/users/sessions/recovery-code/"] {
+        for token in [reauthToken, expiredSignInToken, "invalid"] {
+          try await app.testing().test(
+            .POST,
+            path,
+            beforeRequest: { request in
+              try request.content.encode(MFAToken(mfaToken: token, code: code))
+            },
+            afterResponse: { response in
+              #expect(response.status == .badRequest)
+              let reason = try response.content.get(String.self, at: "reason")
+              #expect(reason == "invalid_mfa_token")
+            },
+          )
+        }
       }
 
       for token in [signInToken, expiredReauthToken] {

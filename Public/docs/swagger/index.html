@@ -21,6 +21,13 @@
           SwaggerUIStandalonePreset
         ],
         layout: "StandaloneLayout",
+        requestInterceptor: (req) => {
+          const match = document.cookie.match(/(?:^|;\s*)csrf-token=([^;]+)/);
+          if (match) {
+            req.headers['X-CSRF-Token'] = match[1];
+          }
+          return req;
+        },
       });
     };
   </script>
