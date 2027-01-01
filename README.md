@@ -196,7 +196,8 @@ Good luck!
 Users can create tasks and add comments to each task.  
 Resources created by a user can only be accessed by the user who created them.
 
-For detailed documentation, start the server as described in the sections above and access `http://{{ WebAPI IPv4 address }}/docs/swagger/index.html`.
+For detailed documentation, start the server as described in the sections above and access `http://{{ WebAPI IPv4 address }}/docs/swagger/index.html`.  
+Select Japanese or English from the Swagger UI menu.
 
 ### Authorization
 

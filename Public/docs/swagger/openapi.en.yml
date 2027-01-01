@@ -1,0 +1,1709 @@
+openapi: 3.2.0
+info:
+  title: Training WebAPI
+  description: |
+    Authenticated endpoints accept either a Bearer access token or a session cookie.  
+    For POST, PUT, PATCH, and DELETE requests with an authenticated session,  
+    set the `X-CSRF-Token` header to the value of the `csrf-token` cookie.  
+    A CSRF token is also required when sending both a session and a Bearer token.  
+    CSRF checks do not apply to sign-in endpoints.  
+
+    Response timestamps are milliseconds since the Unix epoch.
+  contact:
+    email: me@nnsnodnb.moe
+  license:
+    name: MIT
+    url: https://mit-license.org/
+  version: 1.1.0
+externalDocs:
+  description: GitHub
+  url: https://github.com/nnsnodnb/training_webapi
+tags:
+  - name: user
+    summary: User account operations
+    description: User management and authentication operations
+  - name: totp
+    summary: User TOTP settings
+    description: User TOTP management operations
+  - name: task
+    summary: Task operations
+    description: Task management operations
+  - name: comment
+    summary: Comment operations
+    description: Comment management operations
+  - name: image
+    summary: Image operations
+    description: Image management operations
+
+paths:
+  # User
+  /v1/users/sign-in/:
+    post:
+      tags:
+        - user
+      summary: Sign in
+      description: |
+        Obtain a refresh token and an access token using a username and password.  
+        Use this endpoint to sign in or register a new account.  
+        If TOTP is enabled, the 401 response includes an `mfa_token`.  
+        Send this token and a TOTP code to `POST /v1/users/sign-in/totp/`.  
+        If TOTP is unavailable, use `POST /v1/users/sign-in/recovery-code/`.
+      operationId: signIn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignIn'
+      responses:
+        '200':
+          description: Sign-in successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: Sign-in failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: TOTP required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MFARequiredError'
+  /v1/users/sign-in/totp/:
+    post:
+      tags:
+        - user
+      summary: Confirm sign-in with TOTP
+      description: |
+        After `POST /v1/users/sign-in/` returns an `Unauthorized` response for a user with TOTP enabled, submit the TOTP code here.
+      operationId: signInTOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: Sign-in successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: Sign-in failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: No enabled TOTP
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/sign-in/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: Confirm sign-in with a recovery code
+      description: |
+        If TOTP is unavailable, send the `mfa_token` obtained at sign-in and an unused recovery code.  
+        Each recovery code can only be used once.
+      operationId: signInRecoveryCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: Sign-in successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: Sign-in failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: No enabled TOTP
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/refresh/:
+    post:
+      tags:
+        - user
+      summary: Refresh access token
+      description: |
+        Send a refresh token in the request body to refresh the access token.  
+        The refresh token is also renewed each time.
+      operationId: refreshAuthTokens
+      requestBody:
+        required: true
+        description: Refresh authentication tokens
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshAuthTokens'
+      responses:
+        '200':
+          description: Tokens refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: Invalid or expired refresh token, or invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No user found for the token
+  /v1/users/sessions/:
+    post:
+      tags:
+        - user
+      summary: Sign in with a session
+      description: |
+        Create a session using a username and password.  
+        Use this endpoint to sign in with a session or register a new account.  
+        If TOTP is enabled, the 401 response includes an `mfa_token`.  
+        Send this token and a TOTP code to `POST /v1/users/sessions/totp/`.  
+        If TOTP is unavailable, use `POST /v1/users/sessions/recovery-code/`.  
+        Successful sign-in sets the session cookie and the `csrf-token` cookie.
+      operationId: createSessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignIn'
+      responses:
+        '200':
+          description: Sign-in successful
+        '400':
+          description: Sign-in failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: TOTP required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MFARequiredError'
+    delete:
+      tags:
+        - user
+      summary: Sign out of a session
+      description: Sign out the user signed in with a session.
+      operationId: deleteSession
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Sign-out successful
+        '400':
+          description: Sign-out failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: CSRF token error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CSRFTokenError'
+  /v1/users/sessions/totp/:
+    post:
+      tags:
+        - user
+      summary: Confirm session sign-in with TOTP
+      description: |
+        After `POST /v1/users/sessions/` returns an `Unauthorized` response for a user with TOTP enabled, submit the TOTP code here.
+      operationId: createSessionsTOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: Sign-in successful
+        '400':
+          description: Sign-in failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: No enabled TOTP
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/sessions/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: Confirm session sign-in with a recovery code
+      description: |
+        If TOTP is unavailable, send the `mfa_token` obtained at session sign-in and an unused recovery code.  
+        A recovery code can only be used once.
+      operationId: createSessionsRecoveryCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: Sign-in successful
+        '400':
+          description: Sign-in failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: No enabled TOTP
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/reauth/:
+    post:
+      tags:
+        - user
+      summary: Reauthenticate user
+      description: |
+        Use this endpoint to reauthenticate the current user.  
+        If TOTP is enabled, an `Unauthorized` response is returned.  
+        Send the TOTP code and the `mfa_token` from the `Unauthorized` response to `POST /v1/users/reauth/totp/`.
+      operationId: reauthUser
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        description: Reauthentication
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reauth'
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '200':
+          description: Reauthentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: Reauthentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated or TOTP confirmation required
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/MFARequiredError'
+  /v1/users/reauth/totp/:
+    post:
+      tags:
+        - user
+      summary: Confirm user reauthentication with TOTP
+      description: |
+        After `POST /v1/users/reauth/` returns an `Unauthorized` response for a user with TOTP enabled, submit the TOTP code here.
+      operationId: reauthUserTOTP
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '401':
+          description: Unauthenticated, or MFA token does not match the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '200':
+          description: Reauthentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: Reauthentication failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: No enabled TOTP
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/reauth/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: Confirm user reauthentication with a recovery code
+      description: |
+        If TOTP is unavailable, send the `mfa_token` obtained during reauthentication and an unused recovery code.  
+        A recovery code can only be used once.
+      operationId: reauthRecoveryCode
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '401':
+          description: Unauthenticated, or MFA token does not match the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '200':
+          description: Reauthentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: Reauthentication failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    example: 'invalid_code'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+        '409':
+          description: No enabled TOTP
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    default: 'totp_not_registered'
+                  error:
+                    type: boolean
+                    default: true
+                required:
+                  - reason
+                  - error
+  /v1/users/sessions/reauth/:
+    post:
+      tags:
+        - user
+      summary: Reauthenticate a session user
+      description: |
+        Use this endpoint to reauthenticate the user authenticated by the session.  
+        If TOTP is enabled, an `Unauthorized` response is returned.  
+        Send the TOTP code and the `mfa_token` from the `Unauthorized` response to `POST /v1/users/sessions/reauth/totp/`.
+      operationId: reauthSessionUser
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        description: Reauthentication
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reauth'
+      responses:
+        '200':
+          description: Reauthentication successful
+        '400':
+          description: Reauthentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated or TOTP confirmation required
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/MFARequiredError'
+        '403':
+          description: CSRF token error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CSRFTokenError'
+  /v1/users/sessions/reauth/totp/:
+    post:
+      tags:
+        - user
+      summary: Confirm session user reauthentication with TOTP
+      description: |
+        Send the reauthentication `mfa_token` obtained from `POST /v1/users/sessions/reauth/` and a TOTP code.  
+        On success, the session authentication time is updated and the session and `csrf-token` cookies are reissued.
+      operationId: reauthSessionUserTOTP
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: Reauthentication successful
+        '400':
+          description: Invalid MFA token, TOTP code, or request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated, or MFA token does not match the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '409':
+          description: No enabled TOTP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/users/sessions/reauth/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: Confirm session user reauthentication with a recovery code
+      description: |
+        Send the reauthentication `mfa_token` obtained from `POST /v1/users/sessions/reauth/` and an unused recovery code.  
+        On success, the code is marked as used, the authentication time is updated, and the session and `csrf-token` cookies are reissued.
+      operationId: reauthSessionUserRecoveryCode
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: Reauthentication successful
+        '400':
+          description: Invalid MFA token, recovery code, or request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated, or MFA token does not match the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '409':
+          description: No enabled TOTP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/users/me/:
+    delete:
+      tags:
+        - user
+      summary: Delete user
+      description: Delete the authenticated user.
+      operationId: deleteUsersMe
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '204':
+          description: User deleted
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  # TOTP
+  /v1/users/me/totp/:
+    get:
+      tags:
+        - totp
+      summary: Get TOTP settings
+      description: Get the authenticated user's TOTP settings.
+      operationId: getUsersTOTP
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        '200':
+          description: TOTP settings retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TOTP'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: TOTP settings not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+        - totp
+      summary: Add TOTP settings
+      description: |
+        Add TOTP settings for the authenticated user.  
+        Returns **403 Forbidden** if at least five minutes have elapsed since authentication.  
+        Reauthenticate with `POST /v1/users/reauth/` for JWT or `POST /v1/users/sessions/reauth/` for a session.  
+        Submit the code to `POST /v1/users/me/totp/confirm/` within five minutes of receiving the response.
+      operationId: createUsersTOTP
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        '201':
+          description: TOTP settings created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TOTP'
+        '400':
+          description: Missing Host header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Reauthentication required or invalid CSRF token
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ReauthRequiredError'
+                  - $ref: '#/components/schemas/CSRFTokenError'
+        '409':
+          description: TOTP is already registered
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reason:
+                    type: string
+                    example: totp_already_registered
+                  error:
+                    type: boolean
+                    example: true
+                required:
+                  - reason
+                  - error
+    delete:
+      tags:
+        - totp
+      summary: Delete TOTP
+      description: |
+        Delete the authenticated user's TOTP settings.  
+        Returns **403 Forbidden** if at least five minutes have elapsed since authentication.  
+        Reauthenticate with `POST /v1/users/reauth/` for JWT or `POST /v1/users/sessions/reauth/` for a session.
+      operationId: deleteUsersTOTP
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      responses:
+        '204':
+          description: TOTP deleted
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Reauthentication required or invalid CSRF token
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/ReauthRequiredError'
+                  - $ref: '#/components/schemas/CSRFTokenError'
+        '404':
+          description: TOTP settings not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/users/me/totp/confirm/:
+    post:
+      tags:
+        - totp
+      summary: Confirm TOTP
+      description: |
+        After creating TOTP settings using `POST /v1/users/me/totp/`, submit the authentication code to this endpoint.  
+        Recovery codes in the response are stored as hashes and cannot be recovered later.
+      operationId: confirmUsersTOTP
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmTOTPCode'
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '200':
+          description: 'TOTP confirmed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmedTOTPResponse'
+        '400':
+          description: 'Client error'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  # Task
+  /v1/tasks/:
+    get:
+      tags:
+        - task
+      summary: List tasks
+      description: |
+        List the authenticated user's tasks in descending order, with 20 items per page by default.
+      operationId: getTasks
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: cursor
+          description: |
+            Cursor token for pagination  
+            Set this to `next` or `previous` from the response.
+          in: query
+          schema:
+            type: string
+        - name: size
+          description: Page size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Tasks retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskPagingResponse'
+        '400':
+          description: Invalid token or request
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+        - task
+      summary: Create a task
+      description: Create a task for the authenticated user.
+      operationId: createTask
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertTask'
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '201':
+          description: Task created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Invalid payload or request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/tasks/{taskId}/:
+    put:
+      tags:
+        - task
+      summary: Update a task
+      description: Update the specified task owned by the authenticated user.
+      operationId: updateTask
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - name: taskId
+          description: ID of the task to update
+          in: path
+          schema:
+            type: string
+            format: uuid
+          required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertTask'
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '200':
+          description: Task updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Invalid payload or request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Specified task not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+        - task
+      summary: Delete a task
+      description: Delete the specified task owned by the authenticated user.
+      operationId: deleteTask
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - name: taskId
+          description: ID of the task to delete
+          in: path
+          schema:
+            type: string
+            format: uuid
+          required: true
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '204':
+          description: Task deleted
+        '400':
+          description: Invalid payload or request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Specified task not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/tasks/{taskId}/status/:
+    patch:
+      tags:
+        - task
+      summary: Update task status
+      description: Update the status of the specified task owned by the authenticated user.
+      operationId: updateTaskStatus
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - name: taskId
+          description: ID of the task whose status should be updated
+          in: path
+          schema:
+            type: string
+            format: uuid
+          required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  $ref: '#/components/schemas/TaskStatus'
+              required:
+                - status
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '200':
+          description: Task status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Invalid payload or request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Specified task not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  # Comment
+  /v1/tasks/{taskId}/comments/:
+    get:
+      tags:
+        - comment
+      summary: List comments on a task
+      description: |
+        List comments on the authenticated user's specified task in ascending order.  
+        The default page size is 20.
+      operationId: getTaskComments
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: taskId
+          description: ID of the task whose comments should be listed
+          in: path
+          schema:
+            type: string
+            format: uuid
+          required: true
+        - name: cursor
+          description: |
+            Cursor token for pagination  
+            Set this to `next` or `previous` from the response.
+          in: query
+          schema:
+            type: string
+        - name: size
+          description: Page size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Comments retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPagingResponse'
+        '400':
+          description: Invalid token or request
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Specified task not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+        - comment
+      summary: Create a comment on a task
+      description: Create a comment on the authenticated user's specified task.
+      operationId: createTaskComments
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - name: taskId
+          description: ID of the task on which to create the comment
+          in: path
+          schema:
+            type: string
+            format: uuid
+          required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertComment'
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '201':
+          description: Comment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          description: Invalid payload or request
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Specified task not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/tasks/{taskId}/comments/{commentId}:
+    put:
+      tags:
+        - comment
+      summary: Update a comment on a task
+      description: Update the specified comment on a task owned by the authenticated user.
+      operationId: updateTaskComment
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - name: taskId
+          description: ID of the task containing the comment to update
+          in: path
+          schema:
+            type: string
+            format: uuid
+          required: true
+        - name: commentId
+          description: ID of the comment to update
+          in: path
+          schema:
+            type: string
+            format: uuid
+          required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertComment'
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '200':
+          description: Comment updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          description: Invalid payload or request
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Specified task or comment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+        - comment
+      summary: Delete a comment on a task
+      description: Delete the specified comment on a task owned by the authenticated user.
+      operationId: deleteTaskComment
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      parameters:
+        - name: taskId
+          description: ID of the task on which to create the comment
+          in: path
+          schema:
+            type: string
+            format: uuid
+          required: true
+        - name: commentId
+          description: ID of the comment to update
+          in: path
+          schema:
+            type: string
+            format: uuid
+          required: true
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '204':
+          description: Comment deleted
+        '400':
+          description: Invalid request
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content: 
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Specified task or comment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  # Image
+  /v1/images/:
+    post:
+      tags:
+        - image
+      summary: Upload images
+      description: |
+        Upload up to four images at once, with a maximum request size of 15 MB. The response contains file paths that can be used in the relevant endpoint payloads.
+      operationId: uploadImage
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadImage'
+      responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '200':
+          description: Upload successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImageIDs'
+        '400':
+          description: Upload failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          example: theUser
+        date_joined:
+          type: number
+          format: double
+          example: 1787054647000
+      required:
+        - id
+        - username
+        - date_joined
+    SignIn:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          example: theUser
+        password:
+          type: string
+          example: '12345678'
+          minLength: 8
+      required:
+        - username
+        - password
+    AuthTOTP:
+      type: object
+      properties:
+        mfa_token:
+          type: string
+          description: MFA token issued for the corresponding sign-in or reauthentication. It expires after five minutes.
+        code:
+          type: string
+          description: TOTP code or unused recovery code, depending on the endpoint.
+      required:
+        - mfa_token
+        - code
+    Reauth:
+      type: object
+      properties:
+        password:
+          type: string
+          example: '12345678'
+          minLength: 8
+      required:
+        - password
+    RefreshAuthTokens:
+      type: object
+      properties:
+        refresh:
+          type: string
+          example: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJleHAiOjE3ODc2NDYzNTEuMDU2NTk2LCJ1c2VySUQiOiIxQjUwQkU5QS02RDY0LTRGNTgtODI4Ny0yNjdGODczQjczNzAiLCJhdWQiOiJ0cmFpbmluZy1hcGkiLCJzdWIiOiIxQjUwQkU5QS02RDY0LTRGNTgtODI4Ny0yNjdGODczQjczNzAiLCJpYXQiOjE3ODcwNDE1NTEuMDU2NTk2fQ.kgjgES30Mbi8qNiU8q3jdYjYRtB0Ej8dleuWpnIBFWg
+      required:
+        - refresh
+    AuthTokens:
+      type: object
+      properties:
+        refresh:
+          type: string
+          example: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJleHAiOjE3ODc2NDYzNTEuMDU2NTk2LCJ1c2VySUQiOiIxQjUwQkU5QS02RDY0LTRGNTgtODI4Ny0yNjdGODczQjczNzAiLCJhdWQiOiJ0cmFpbmluZy1hcGkiLCJzdWIiOiIxQjUwQkU5QS02RDY0LTRGNTgtODI4Ny0yNjdGODczQjczNzAiLCJpYXQiOjE3ODcwNDE1NTEuMDU2NTk2fQ.kgjgES30Mbi8qNiU8q3jdYjYRtB0Ej8dleuWpnIBFWg
+        access:
+          type: string
+          example: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0cmFpbmluZy1hcGkiLCJleHAiOjE3ODcwNDUxNTEuMDU2NTk2LCJ1c2VySUQiOiIxQjUwQkU5QS02RDY0LTRGNTgtODI4Ny0yNjdGODczQjczNzAiLCJpYXQiOjE3ODcwNDE1NTEuMDU2NTk2LCJzdWIiOiIxQjUwQkU5QS02RDY0LTRGNTgtODI4Ny0yNjdGODczQjczNzAifQ.Xk9Nzg3uNnFtRlnrqHcmNwuOvh3wjPpL8SdvLucmd34
+      required:
+        - refresh
+        - access
+    TOTP:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        uri:
+          type: string
+          format: uri
+          description: Included only in the creation response.
+          example: 'otpauth://totp/training-api:theUser@127.0.0.1:8080?secret=XXXXXXXXXX&issuer=training-api&algorithm=SHA256&digits=6&period=30'
+        state:
+          $ref: '#/components/schemas/TOTPState'
+        user:
+          $ref: '#/components/schemas/User'
+        created:
+          type: number
+          format: double
+          example: 1787054647000
+        updated:
+          type: number
+          format: double
+          example: 1787054647000
+      required:
+        - id
+        - state
+        - user
+        - created
+        - updated
+    TOTPState:
+      type: string
+      enum:
+        - pending
+        - enabled
+    ConfirmTOTPCode:
+      type: object
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+          example: "012345"
+      required:
+        - code
+    ConfirmedTOTPResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+            example: XXXX-XXXX-XXXX
+          minItems: 10
+          maxItems: 10
+      required:
+        - items
+    TaskPagingResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+          minItems: 0
+          maxItems: 50
+        next:
+          type: string
+        previous:
+          type: string
+      required:
+        - items
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          example: Task title
+        thumbnail:
+          type: string
+          example: /images/1B50BE9A-6D64-4F58-8287-267F873B7370/3E224D7F-9682-4156-AD53-8F77268F3C32.png
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        user:
+          $ref: '#/components/schemas/User'
+        createdAt:
+          type: number
+          format: double
+          example: 1787054647000
+        updatedAt:
+          type: number
+          format: double
+          example: 1787054647000
+      required:
+        - id
+        - title
+        - status
+        - user
+        - createdAt
+        - updatedAt
+    UpsertTask:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          example: Task title
+        thumbnail:
+          type: [string, 'null']
+          minLength: 1
+          example: /images/1B50BE9A-6D64-4F58-8287-267F873B7370/3E224D7F-9682-4156-AD53-8F77268F3C32.png
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+      required:
+        - title
+        - status
+    TaskStatus:
+      type: string
+      enum:
+        - backlog
+        - in_progress
+        - in_review
+        - finished
+    CommentPagingResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+          minItems: 0
+          maxItems: 50
+        next:
+          type: string
+        previous:
+          type: string
+      required:
+        - items
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        content:
+          type: string
+          example: Comment
+        image_ids:
+          type: array
+          items:
+            type: string
+          example: [/images/1B50BE9A-6D64-4F58-8287-267F873B7370/3E224D7F-9682-4156-AD53-8F77268F3C32.png]
+        task:
+          $ref: '#/components/schemas/Task'
+        user:
+          $ref: '#/components/schemas/User'
+        created:
+          type: number
+          format: double
+          example: 1787054647000
+      required:
+        - id
+        - content
+        - image_ids
+        - task
+        - user
+        - created
+    UpsertComment:
+      type: object
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 500
+        image_ids:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+          example: [/images/1B50BE9A-6D64-4F58-8287-267F873B7370/3E224D7F-9682-4156-AD53-8F77268F3C32.png]
+      required:
+        - content
+        - image_ids
+    UploadImage:
+      type: object
+      properties:
+        items[]:
+          type: array
+          items:
+            type: string
+            format: binary
+          minItems: 1
+          maxItems: 4
+      required:
+        - items[]
+    ImageIDs:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+            example: /images/1B50BE9A-6D64-4F58-8287-267F873B7370/3E224D7F-9682-4156-AD53-8F77268F3C32.png
+    Error:
+      type: object
+      properties:
+        reason:
+          type: string
+        error:
+          type: boolean
+          example: true
+      required:
+        - reason
+        - error
+    MFARequiredError:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: mfa_required
+        error:
+          type: boolean
+          example: true
+        mfa_token:
+          type: string
+      required:
+        - reason
+        - error
+        - mfa_token
+    ReauthRequiredError:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: reauth_required
+        error:
+          type: boolean
+          example: true
+      required:
+        - reason
+        - error
+    CSRFTokenError:
+      type: object
+      properties:
+        reason:
+          type: string
+          example: invalid_csrf_token
+        error:
+          type: boolean
+          example: true
+      required:
+        - reason
+        - error
+  responses:
+    CSRFError:
+      description: CSRF token error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CSRFTokenError'
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: vapor-session
+      description: Session cookie. State-changing requests also require a CSRF token.
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: "The value of the `csrf-token` cookie."

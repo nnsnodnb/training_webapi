@@ -14,7 +14,11 @@
   <script>
     window.onload = () => {
       window.ui = SwaggerUIBundle({
-        url: '/docs/swagger/openapi.yml',
+        urls: [
+          { name: '日本語', url: '/docs/swagger/openapi.yml' },
+          { name: 'English', url: '/docs/swagger/openapi.en.yml' }
+        ],
+        'urls.primaryName': '日本語',
         dom_id: '#swagger-ui',
         presets: [
           SwaggerUIBundle.presets.apis,

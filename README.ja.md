@@ -194,7 +194,8 @@ training-webapi  training_webapi:latest                               linux  arm
 ユーザーがタスクを作って、それぞれのタスクに対してコメントをすることが可能です。  
 またユーザーが作ったリソースについては作ったユーザーのみがアクセス可能です。
 
-詳細なドキュメントについては、上記セクションでサーバーを起動して `http://{{ WebAPI の IPv4 アドレス }}/docs/swagger/index.html` にアクセスして確認してください。
+詳細なドキュメントについては、上記セクションでサーバーを起動して `http://{{ WebAPI の IPv4 アドレス }}/docs/swagger/index.html` にアクセスして確認してください。  
+Swagger UI のメニューから日本語と英語を選択できます。
 
 ### 認可
 
