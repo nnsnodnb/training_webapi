@@ -51,7 +51,7 @@ struct UserController: RouteCollection {
         // POST /v1/users/sessions/reauth/
         usersSessionReauth.post(use: sessionReauth)
         // POST /v1/users/sessions/reauth/totp/
-        usersSessionReauth.post("totp/", use: sessionReauthTOTP)
+        usersSessionReauth.post("totp", use: sessionReauthTOTP)
         // POST /v1/users/sessions/reauth/recovery-code/
         usersSessionReauth.post("recovery-code", use: sessionReauthRecoveryCode)
       }
