@@ -8,7 +8,7 @@
 import Foundation
 import Vapor
 
-struct UserDTO: Content, Authenticatable {
+struct UserDTO: Content, Authenticatable, SessionAuthenticatable {
   // MARK: - CodingKeys
   private enum CodingKeys: String, CodingKey {
     case id
@@ -19,24 +19,32 @@ struct UserDTO: Content, Authenticatable {
 
   // MARK: - Properties
   var id: UUID?
-  var username: String?
-  var password: String?
+  var username: String
+  var password: String
   var dateJoined: Date?
+
+  var sessionID: String {
+    username
+  }
 
   func toModel() -> User {
     let model = User()
 
     model.id = id
-    if let username {
-      model.username = username
-    }
-    if let password {
-      model.password = password
-    }
+    model.username = username
+    model.password = password
     if let dateJoined {
       model.dateJoined = dateJoined
     }
     return model
+  }
+}
+
+// MARK: - PasswordInput
+extension UserDTO {
+  struct PasswordInput: Content {
+    // MARK: - Properties
+    let password: String
   }
 }
 

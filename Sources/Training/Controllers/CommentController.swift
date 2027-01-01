@@ -17,8 +17,12 @@ struct CommentController: RouteCollection {
 
   func boot(routes: any RoutesBuilder) throws {
     routes
-      .grouped(JWTBearerAuthenticator())
-      .grouped(UserDTO.guardMiddleware())
+      .grouped(
+        UserSessionAuthenticator(),
+        CSRFMiddleware(),
+        JWTBearerAuthenticator(),
+        UserDTO.guardMiddleware(),
+      )
       .grouped("v1", "tasks")
       .group(":taskID") { task in
         let comments = task.grouped("comments")

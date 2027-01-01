@@ -337,7 +337,7 @@ struct TestTaskController {
         },
         afterResponse: { response in
           #expect(response.status == .ok)
-          let actual = try response.content.decode(TaskDTO.self)
+          let actual = try response.content.decode(TaskDTO.Output.self)
           #expect(actual.status == .finished)
         },
       )
