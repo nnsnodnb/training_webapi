@@ -1,6 +1,14 @@
 openapi: 3.2.0
 info:
   title: Training WebAPI
+  description: |
+    認証が必要なエンドポイントでは、Bearer アクセストークンまたはセッション Cookie を使用できます。  
+    セッションで認証された状態の POST、PUT、PATCH、DELETE リクエストには、  
+    `csrf-token` Cookie の値を `X-CSRF-Token` ヘッダーに設定してください。  
+    セッションと Bearer トークンを同時に送信する場合も CSRF トークンが必要です。  
+    サインイン用エンドポイントには CSRF チェックは適用されません。  
+
+    レスポンスの日時は Unix エポックからのミリ秒です。
   contact:
     email: me@nnsnodnb.moe
   license:
@@ -37,10 +45,12 @@ paths:
       description: |
         ユーザー名とパスワードの一致でリフレッシュトークンとアクセストークンを取得します。  
         サインインと新規登録はこのエンドポイントで行います。  
-        ログイン使用としたとき有効な TOTP があるときは `Unauthorized` エラーを発生させます。  
-        TOTP コードと `Unauthorized` エラーでレスポンスボディにある `mfa_token` と一緒に `POST /v1/users/sign-in/totp/` に送信してください。
+        有効な TOTP が設定されている場合は、401 レスポンスに `mfa_token` が含まれます。  
+        このトークンと TOTP コードを `POST /v1/users/sign-in/totp/` に送信してください。  
+        TOTP を使用できない場合は `POST /v1/users/sign-in/recovery-code/` を利用できます。
       operationId: signIn
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -73,6 +83,7 @@ paths:
         TOTP 設定があるユーザーで `POST /v1/users/sign-in/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとにこちらで再度 TOTP コードを送信します。
       operationId: signInTOTP
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -93,9 +104,6 @@ paths:
                 properties:
                   reason:
                     type: string
-                    enum:
-                      - 'invalid_code'
-                      - 'invalid_mfa_token'
                     example: 'invalid_code'
                   error:
                     type: boolean
@@ -125,10 +133,11 @@ paths:
         - user
       summary: リカバリーコードによるサインインの確認
       description: |
-        TOTP 設定があるユーザーで `POST /v1/users/sign-in/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとに TOTP 設定はあるが、 TOTP をなくしたなどで復旧が必要がリカバリーコードを使用してサインインをするためのエンドポイントです。  
-        サインインで取得した `mfa_token` も同時に送る必要があります。
+        TOTP を使用できない場合に、サインインで取得した `mfa_token` と未使用のリカバリーコードを送信します。  
+        各リカバリーコードは一度だけ使用できます。
       operationId: signInRecoveryCode
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -149,9 +158,6 @@ paths:
                 properties:
                   reason:
                     type: string
-                    enum:
-                      - 'invalid_code'
-                      - 'invalid_mfa_token'
                     example: 'invalid_code'
                   error:
                     type: boolean
@@ -185,6 +191,7 @@ paths:
         リフレッシュトークンも毎回更新されます。
       operationId: refreshAuthTokens
       requestBody:
+        required: true
         description: 認証トークンの更新
         content:
           application/json:
@@ -192,11 +199,19 @@ paths:
               $ref: '#/components/schemas/RefreshAuthTokens'
       responses:
         '200':
-          description: サインイン成功
+          description: トークンの更新成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthTokens'
+        '400':
+          description: リフレッシュトークンが無効、期限切れ、またはリクエストが不正
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: トークンに対応するユーザーが見つからない
   /v1/users/sessions/:
     post:
       tags:
@@ -205,10 +220,13 @@ paths:
       description: |
         ユーザー名とパスワードの一致でセッションを作成します。  
         セッションによるサインインと新規登録はこのエンドポイントで行います。  
-        ログイン使用としたとき有効な TOTP があるときは `Unauthorized` エラーを発生させます。  
-        TOTP コードと `Unauthorized` エラーでレスポンスボディにある `mfa_token` と一緒に `POST /v1/users/sessions/totp/` に送信してください。
+        有効な TOTP が設定されている場合は、401 レスポンスに `mfa_token` が含まれます。  
+        このトークンと TOTP コードを `POST /v1/users/sessions/totp/` に送信してください。  
+        TOTP を使用できない場合は `POST /v1/users/sessions/recovery-code/` を利用できます。  
+        サインイン成功時にセッション Cookie と `csrf-token` Cookie が設定されます。
       operationId: createSessions
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -235,7 +253,9 @@ paths:
       description: セッションを使ったサインインをしたユーザーをサインアウトする
       operationId: deleteSession
       security:
+        - bearerAuth: []
         - cookieAuth: []
+          csrfToken: []
       responses:
         '204':
           description: サインアウト成功
@@ -266,6 +286,7 @@ paths:
         TOTP 設定があるユーザーで `POST /v1/users/sessions/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとにこちらで再度 TOTP コードを送信します。
       operationId: createSessionsTOTP
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -282,9 +303,6 @@ paths:
                 properties:
                   reason:
                     type: string
-                    enum:
-                      - 'invalid_code'
-                      - 'invalid_mfa_token'
                     example: 'invalid_code'
                   error:
                     type: boolean
@@ -292,12 +310,6 @@ paths:
                 required:
                   - reason
                   - error
-        '403':
-          description: CSRF トークンエラー
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CSRFTokenError'
         '409':
           description: 有効なTOTPがない
           content:
@@ -320,10 +332,11 @@ paths:
         - user
       summary: リカバリーコードによるセッションログイン確認
       description: |
-        TOTP 設定があるユーザーで `POST /v1/users/sessions/` でサインインを行ったとき、 `Unauthorized` エラーが発生したあとに TOTP 設定はあるが、 TOTP をなくしたなどで復旧が必要がリカバリーコードを使用してサインインをするためのエンドポイントです。  
-        サインインで取得した `mfa_token` も同時に送る必要があります。
+        TOTP を使用できない場合に、セッションのサインインで取得した `mfa_token` と未使用のリカバリーコードを送信します。  
+        リカバリーコードは一度だけ使用できます。
       operationId: createSessionsRecoveryCode
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -340,9 +353,6 @@ paths:
                 properties:
                   reason:
                     type: string
-                    enum:
-                      - 'invalid_code'
-                      - 'invalid_mfa_token'
                     example: 'invalid_code'
                   error:
                     type: boolean
@@ -350,12 +360,6 @@ paths:
                 required:
                   - reason
                   - error
-        '403':
-          description: CSRF トークンエラー
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CSRFTokenError'
         '409':
           description: 有効なTOTPがない
           content:
@@ -378,19 +382,24 @@ paths:
         - user
       summary: ユーザーの再認証
       description: |
-        認証中のユーザーで再認証をする際に使用します。
+        認証中のユーザーで再認証をする際に使用します。  
         有効なTOTPがあるときは `Unauthorized` エラーを発生させます。  
         TOTP コードと `Unauthorized` エラーでレスポンスボディにある `mfa_token` と一緒に `POST /v1/users/reauth/totp/` に送信してください。
       operationId: reauthUser
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
+        required: true
         description: 再認証
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/Reauth'
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '200':
           description: 再認証成功
           content:
@@ -404,11 +413,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: 未認証
+          description: 未認証、または TOTP による確認が必要
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                anyOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/MFARequiredError'
   /v1/users/reauth/totp/:
     post:
       tags:
@@ -419,12 +430,23 @@ paths:
       operationId: reauthUserTOTP
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/AuthTOTP'
       responses:
+        '401':
+          description: 未認証、または MFA トークンと認証済みユーザーが一致しない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '200':
           description: 再認証成功
           content:
@@ -440,9 +462,6 @@ paths:
                 properties:
                   reason:
                     type: string
-                    enum:
-                      - 'invalid_code'
-                      - 'invalid_mfa_token'
                     example: 'invalid_code'
                   error:
                     type: boolean
@@ -470,19 +489,30 @@ paths:
     post:
       tags:
         - user
-      summary: リカバリーコードでサインインの確認
+      summary: リカバリーコードによるユーザーの再認証の確認
       description: |
-        TOTP 設定があるユーザーで `POST /v1/users/reauth/` で再認証を行ったとき、 `Unauthorized` エラーが発生したあとに TOTP 設定はあるが、 TOTP をなくしたなどで復旧が必要がリカバリーコードを使用して再認証をするためのエンドポイントです。  
-        サインインで取得した `mfa_token` も同時に送る必要があります。
+        TOTP を使用できない場合に、再認証で取得した `mfa_token` と未使用のリカバリーコードを送信します。  
+        リカバリーコードは一度だけ使用できます。
       operationId: reauthRecoveryCode
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/AuthTOTP'
       responses:
+        '401':
+          description: 未認証、または MFA トークンと認証済みユーザーが一致しない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '200':
           description: 再認証成功
           content:
@@ -498,9 +528,6 @@ paths:
                 properties:
                   reason:
                     type: string
-                    enum:
-                      - 'invalid_code'
-                      - 'invalid_mfa_token'
                     example: 'invalid_code'
                   error:
                     type: boolean
@@ -530,13 +557,16 @@ paths:
         - user
       summary: セッションユーザーの再認証
       description: |
-        セッションで認証中のユーザーで再認証をする際に使用します。
+        セッションで認証中のユーザーで再認証をする際に使用します。  
         有効なTOTPがあるときは `Unauthorized` エラーを発生させます。  
         TOTP コードと `Unauthorized` エラーでレスポンスボディにある `mfa_token` と一緒に `POST /v1/users/sessions/reauth/totp/` に送信してください。
       operationId: reauthSessionUser
       security:
+        - bearerAuth: []
         - cookieAuth: []
+          csrfToken: []
       requestBody:
+        required: true
         description: 再認証
         content:
           application/json:
@@ -552,17 +582,103 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: TOTPが必要
+          description: 未認証、または TOTP による確認が必要
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MFARequiredError'
+                anyOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/MFARequiredError'
         '403':
           description: CSRF トークンエラー
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CSRFTokenError'
+  /v1/users/sessions/reauth/totp/:
+    post:
+      tags:
+        - user
+      summary: TOTP によるセッションユーザーの再認証の確認
+      description: |
+        `POST /v1/users/sessions/reauth/` で取得した再認証用 `mfa_token` と TOTP コードを送信します。  
+        成功するとセッションの認証時刻が更新され、セッション Cookie と `csrf-token` Cookie が再発行されます。
+      operationId: reauthSessionUserTOTP
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: 再認証成功
+        '400':
+          description: MFA トークン、TOTP コード、またはリクエストが不正
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未認証、または MFA トークンと認証済みユーザーが一致しない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '409':
+          description: 有効な TOTP がない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/users/sessions/reauth/recovery-code/:
+    post:
+      tags:
+        - user
+      summary: リカバリーコードによるセッションユーザーの再認証の確認
+      description: |
+        `POST /v1/users/sessions/reauth/` で取得した再認証用 `mfa_token` と未使用のリカバリーコードを送信します。  
+        成功するとコードは使用済みになり、認証時刻が更新され、セッション Cookie と `csrf-token` Cookie が再発行されます。
+      operationId: reauthSessionUserRecoveryCode
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthTOTP'
+      responses:
+        '200':
+          description: 再認証成功
+        '400':
+          description: MFA トークン、リカバリーコード、またはリクエストが不正
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 未認証、または MFA トークンと認証済みユーザーが一致しない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CSRFError'
+        '409':
+          description: 有効な TOTP がない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/users/me/:
     delete:
       tags:
@@ -572,7 +688,11 @@ paths:
       operationId: deleteUsersMe
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '204':
           description: ユーザー削除完了
         '401':
@@ -591,6 +711,7 @@ paths:
       operationId: getUsersTOTP
       security:
         - bearerAuth: []
+        - cookieAuth: []
       responses:
         '200':
           description: TOTP設定の取得成功
@@ -617,11 +738,13 @@ paths:
       description: |
         認証中のユーザーにTOTP設定を追加します。  
         認証から5分以上経過していたら **403 Forbidden** エラーを発生します。  
-        `POST /v1/users/me/reauth/` に送信し、認証を更新してください。  
+        JWT の場合は `POST /v1/users/reauth/`、セッションの場合は `POST /v1/users/sessions/reauth/` で認証を更新してください。  
         レスポンスを受けたら5分以内に `POST /v1/users/me/totp/confirm/` にコードを送信してください。
       operationId: createUsersTOTP
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       responses:
         '201':
           description: TOTPコードの作成完了
@@ -629,6 +752,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TOTP'
+        '400':
+          description: Host ヘッダーがない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: 未認証
           content:
@@ -636,11 +765,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: 再認証が必要
+          description: 再認証が必要、または CSRF トークンが不正
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReauthRequiredError'
+                anyOf:
+                  - $ref: '#/components/schemas/ReauthRequiredError'
+                  - $ref: '#/components/schemas/CSRFTokenError'
         '409':
           description: すでにTOTPが登録されている
           content:
@@ -664,10 +795,12 @@ paths:
       description: |
         認証中のユーザーのTOTP設定を削除します。  
         認証から5分以上経過していたら **403 Forbidden** エラーを発生します。  
-        `POST /v1/users/me/reauth/` に送信し、認証を更新してください。  
+        JWT の場合は `POST /v1/users/reauth/`、セッションの場合は `POST /v1/users/sessions/reauth/` で認証を更新してください。
       operationId: deleteUsersTOTP
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       responses:
         '204':
           description: TOTP削除成功
@@ -678,11 +811,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: 再認証が必要
+          description: 再認証が必要、または CSRF トークンが不正
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReauthRequiredError'
+                anyOf:
+                  - $ref: '#/components/schemas/ReauthRequiredError'
+                  - $ref: '#/components/schemas/CSRFTokenError'
         '404':
           description: TOTP設定が見つからない
           content:
@@ -700,12 +835,17 @@ paths:
       operationId: confirmUsersTOTP
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/ConfirmTOTPCode'
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '200':
           description: 'TOTP確認成功'
           content:
@@ -735,15 +875,15 @@ paths:
       operationId: getTasks
       security:
         - bearerAuth: []
+        - cookieAuth: []
       parameters:
         - name: cursor
           description: |
-            カーソルトークン（ページング処理で使用）
+            カーソルトークン（ページング処理で使用）  
             レスポンスで得られた `next` もしくは `previous` の値を指定
           in: query
           schema:
             type: string
-            default: null
         - name: size
           description: ページサイズを指定
           in: query
@@ -779,12 +919,17 @@ paths:
       operationId: createTask
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/UpsertTask'
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '201':
           description: タスク作成成功
           content:
@@ -812,6 +957,8 @@ paths:
       operationId: updateTask
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       parameters:
         - name: taskId
           description: 更新したいタスクIDを指定
@@ -821,11 +968,14 @@ paths:
             format: uuid
           required: true
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/UpsertTask'
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '200':
           description: タスク更新完了
           content:
@@ -858,6 +1008,8 @@ paths:
       operationId: deleteTask
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       parameters:
         - name: taskId
           description: 削除したいタスクIDを指定
@@ -867,6 +1019,8 @@ paths:
             format: uuid
           required: true
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '204':
           description: タスク削除成功
         '400':
@@ -896,6 +1050,8 @@ paths:
       operationId: updateTaskStatus
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       parameters:
         - name: taskId
           description: ステータスを更新したいタスクIDを指定
@@ -905,6 +1061,7 @@ paths:
             format: uuid
           required: true
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -915,6 +1072,8 @@ paths:
               required:
                 - status
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '200':
           description: タスクステータス更新完了
           content:
@@ -946,11 +1105,12 @@ paths:
         - comment
       summary: 指定されたタスクのコメント一覧の取得
       description: |
-        認証済みユーザーの指定したタスクのコメント一覧を昇順でページネーション取得します。
+        認証済みユーザーの指定したタスクのコメント一覧を昇順でページネーション取得します。  
         ページングはデフォルトで20件ずつ取得できます。
       operationId: getTaskComments
       security:
         - bearerAuth: []
+        - cookieAuth: []
       parameters:
         - name: taskId
           description: コメントを取得したいタスクIDを指定
@@ -961,12 +1121,11 @@ paths:
           required: true
         - name: cursor
           description: |
-            カーソルトークン（ページング処理で使用）
+            カーソルトークン（ページング処理で使用）  
             レスポンスで得られた `next` もしくは `previous` の値を指定
           in: query
           schema:
             type: string
-            default: null
         - name: size
           description: ページサイズを指定
           in: query
@@ -1008,6 +1167,8 @@ paths:
       operationId: createTaskComments
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       parameters:
         - name: taskId
           description: コメントを作成したいタスクIDを指定
@@ -1017,11 +1178,14 @@ paths:
             format: uuid
           required: true
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/UpsertComment'
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '201':
           description: コメント作成完了
           content:
@@ -1055,6 +1219,8 @@ paths:
       operationId: updateTaskComment
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       parameters:
         - name: taskId
           description: 更新したいコメントを含むタスクIDを指定
@@ -1071,11 +1237,14 @@ paths:
             format: uuid
           required: true
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/UpsertComment'
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '200':
           description: コメント更新完了
           content:
@@ -1108,6 +1277,8 @@ paths:
       operationId: deleteTaskComment
       security:
         - bearerAuth: []
+        - cookieAuth: []
+          csrfToken: []
       parameters:
         - name: taskId
           description: コメントを作成したいタスクIDを指定
@@ -1124,6 +1295,8 @@ paths:
             format: uuid
           required: true
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '204':
           description: コメント削除完了
         '400':
@@ -1155,12 +1328,17 @@ paths:
       operationId: uploadImage
       security:
         - bearerAuth: []
-      requestBody: 
+        - cookieAuth: []
+          csrfToken: []
+      requestBody:
+        required: true
         content:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/UploadImage'
       responses:
+        '403':
+          $ref: '#/components/responses/CSRFError'
         '200':
           description: アップロード成功
           content:
@@ -1193,7 +1371,7 @@ components:
         date_joined:
           type: number
           format: double
-          example: 1787054647
+          example: 1787054647000
       required:
         - id
         - username
@@ -1203,11 +1381,12 @@ components:
       properties:
         username:
           type: string
+          minLength: 1
           example: theUser
         password:
           type: string
-          example: 12345678
-          minimum: 8
+          example: '12345678'
+          minLength: 8
       required:
         - username
         - password
@@ -1216,8 +1395,10 @@ components:
       properties:
         mfa_token:
           type: string
+          description: 対象のサインインまたは再認証で発行された MFA トークン。有効期限は5分です。
         code:
           type: string
+          description: TOTP コード、または使用するエンドポイントに応じた未使用のリカバリーコード。
       required:
         - mfa_token
         - code
@@ -1227,7 +1408,7 @@ components:
         password:
           type: string
           example: '12345678'
-          minimum: 8
+          minLength: 8
       required:
         - password
     RefreshAuthTokens:
@@ -1268,11 +1449,11 @@ components:
         created:
           type: number
           format: double
-          example: 1787054647
+          example: 1787054647000
         updated:
           type: number
           format: double
-          example: 1787054647
+          example: 1787054647000
       required:
         - id
         - state
@@ -1289,6 +1470,7 @@ components:
       properties:
         code:
           type: string
+          pattern: '^[0-9]{6}$'
           example: "012345"
       required:
         - code
@@ -1297,7 +1479,6 @@ components:
       properties:
         items:
           type: array
-          array:
           items:
             type: string
             example: XXXX-XXXX-XXXX
@@ -1336,29 +1517,31 @@ components:
           $ref: '#/components/schemas/TaskStatus'
         user:
           $ref: '#/components/schemas/User'
-        created:
+        createdAt:
           type: number
           format: double
-          example: 1787054647
-        updated:
+          example: 1787054647000
+        updatedAt:
           type: number
           format: double
-          example: 1787054647
+          example: 1787054647000
       required:
         - id
         - title
         - status
         - user
-        - created
-        - updated
+        - createdAt
+        - updatedAt
     UpsertTask:
       type: object
       properties:
         title:
           type: string
+          minLength: 1
           example: タスクタイトル
         thumbnail:
-          type: string
+          type: [string, 'null']
+          minLength: 1
           example: /images/1B50BE9A-6D64-4F58-8287-267F873B7370/3E224D7F-9682-4156-AD53-8F77268F3C32.png
         status:
           $ref: '#/components/schemas/TaskStatus'
@@ -1408,7 +1591,7 @@ components:
         created:
           type: number
           format: double
-          example: 1787054647
+          example: 1787054647000
       required:
         - id
         - content
@@ -1421,10 +1604,13 @@ components:
       properties:
         content:
           type: string
+          minLength: 1
+          maxLength: 500
         image_ids:
           type: array
+          maxItems: 4
           items:
-            type: array
+            type: string
           example: [/images/1B50BE9A-6D64-4F58-8287-267F873B7370/3E224D7F-9682-4156-AD53-8F77268F3C32.png]
       required:
         - content
@@ -1499,8 +1685,13 @@ components:
       required:
         - reason
         - error
-  requestBodies:
-    {}
+  responses:
+    CSRFError:
+      description: CSRF トークンエラー
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CSRFTokenError'
   securitySchemes:
     bearerAuth:
       type: http
@@ -1510,3 +1701,9 @@ components:
       type: apiKey
       in: cookie
       name: vapor-session
+      description: セッション Cookie。状態を変更するリクエストには CSRF トークンも必要です。
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: "`csrf-token` Cookie の値。"
